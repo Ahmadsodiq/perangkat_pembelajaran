@@ -147,7 +147,8 @@ npm run dev
 ```bash
 npm run build
 ```
-
+Production frontend deployment
+...
 UI mencakup Login/Register, Dashboard responsive, kuota AI Free, wizard Kurikulum Nasional/Bahasa Jawa, Wasis Basa per semester/wulangan/materi, generate AI, editor draf, Dokumen Saya dan Profil.
 
 Catatan produksi: frontend dapat dideploy sebagai static assets di Cloudflare; untuk endpoint API lintas-domain, batasi CORS backend ke origin frontend setelah domain final diketahui.
