@@ -1,0 +1,21 @@
+-- Sprint 3.1: PJOK dan Seni Rupa Fase A (umumnya Kelas I-II SD/MI)
+-- Dasar regulasi: Keputusan Kepala BSKAP Nomor 046/H/KR/2025.
+-- Sumber rujukan resmi juga tersedia di Ruang GTK / SIBI Kemendikdasmen.
+
+INSERT OR IGNORE INTO mata_pelajaran(id,kode,nama,kelas,fase,aktif) VALUES
+('pjok-1','PJOK','Pendidikan Jasmani, Olahraga, dan Kesehatan',1,'A',1),
+('sr-1','SR','Seni Rupa',1,'A',1);
+
+DELETE FROM capaian_pembelajaran WHERE id LIKE 'cp-fa-pjok-%' OR id LIKE 'cp-fa-sr-%';
+
+INSERT INTO capaian_pembelajaran(id,mata_pelajaran_id,fase,elemen,cp,sumber,sumber_url,versi,aktif) VALUES
+('cp-fa-pjok-keterampilan','pjok-1','A','Keterampilan Gerak','Pada akhir fase A peserta didik menunjukkan kemampuan dalam menirukan aktivitas pola gerak dasar, aktivitas senam, aktivitas gerak berirama, dan aktivitas permainan dan olahraga air (kondisional).','Keputusan Kepala BSKAP Nomor 046/H/KR/2025','https://guru.kemendikdasmen.go.id/kurikulum/referensi-penerapan/capaian-pembelajaran/sd-sma/pendidikan-jasmani-olahraga-dan-kesehatan-pjok/fase-a/','2025',1),
+('cp-fa-pjok-pengetahuan','pjok-1','A','Pengetahuan Gerak','Pada akhir fase A peserta didik memahami prosedur dalam melakukan pola gerak dasar, aktivitas senam, aktivitas gerak berirama, dan aktivitas permainan dan olahraga air (kondisional).','Keputusan Kepala BSKAP Nomor 046/H/KR/2025','https://guru.kemendikdasmen.go.id/kurikulum/referensi-penerapan/capaian-pembelajaran/sd-sma/pendidikan-jasmani-olahraga-dan-kesehatan-pjok/fase-a/','2025',1),
+('cp-fa-pjok-pemanfaatan','pjok-1','A','Pemanfaatan Gerak','Pada akhir fase A peserta didik memahami prosedur dan mampu mempraktikkan latihan pengembangan kebugaran jasmani terkait kesehatan. Peserta didik juga memahami prosedur dan mampu mempraktikkan pola perilaku hidup sehat berupa mengenali nama dan fungsi anggota tubuh, serta menjaga kebersihan diri dan lingkungan.','Keputusan Kepala BSKAP Nomor 046/H/KR/2025','https://guru.kemendikdasmen.go.id/kurikulum/referensi-penerapan/capaian-pembelajaran/sd-sma/pendidikan-jasmani-olahraga-dan-kesehatan-pjok/fase-a/','2025',1),
+('cp-fa-pjok-karakter','pjok-1','A','Pengembangan Karakter dan Internalisasi Nilai-nilai Gerak','Pada akhir fase A peserta didik menunjukkan perilaku bertanggung jawab dalam menyimak arahan dan umpan balik yang diberikan guru, mulai dapat menghormati orang lain, serta menerima ragam keriangan yang didapat melalui aktivitas jasmani.','Keputusan Kepala BSKAP Nomor 046/H/KR/2025','https://guru.kemendikdasmen.go.id/kurikulum/referensi-penerapan/capaian-pembelajaran/sd-sma/pendidikan-jasmani-olahraga-dan-kesehatan-pjok/fase-a/','2025',1),
+
+('cp-fa-sr-mengalami','sr-1','A','Mengalami (Experiencing)','Pada akhir Fase A, murid mampu mengenali dan menyebutkan unsur-unsur rupa dalam benda-benda di sekitar dan/atau karya seni rupa.','Keputusan Kepala BSKAP Nomor 046/H/KR/2025','https://guru.kemendikdasmen.go.id/kurikulum/referensi-penerapan/capaian-pembelajaran/sd-sma/seni-rupa/fase-a/','2025',1),
+('cp-fa-sr-merefleksikan','sr-1','A','Merefleksikan (Reflecting)','Pada akhir Fase A, murid mampu merefleksikan dan mengapresiasi karya diri sendiri.','Keputusan Kepala BSKAP Nomor 046/H/KR/2025','https://guru.kemendikdasmen.go.id/kurikulum/referensi-penerapan/capaian-pembelajaran/sd-sma/seni-rupa/fase-a/','2025',1),
+('cp-fa-sr-artistik','sr-1','A','Berpikir dan Bekerja Artistik (Thinking and Working Artistically)','Pada akhir Fase A, murid mampu mengenali dan menguji coba alat dan/atau bahan yang dimiliki.','Keputusan Kepala BSKAP Nomor 046/H/KR/2025','https://guru.kemendikdasmen.go.id/kurikulum/referensi-penerapan/capaian-pembelajaran/sd-sma/seni-rupa/fase-a/','2025',1),
+('cp-fa-sr-menciptakan','sr-1','A','Menciptakan (Making/Creating)','Pada akhir Fase A, murid mampu membuat karya seni rupa berdasarkan pengalaman dan hasil pengamatan terhadap lingkungan sekitar.','Keputusan Kepala BSKAP Nomor 046/H/KR/2025','https://guru.kemendikdasmen.go.id/kurikulum/referensi-penerapan/capaian-pembelajaran/sd-sma/seni-rupa/fase-a/','2025',1),
+('cp-fa-sr-berdampak','sr-1','A','Berdampak (Impacting)','Pada akhir Fase A, murid mampu menghasilkan karya seni rupa yang berdampak pada perasaan dirinya.','Keputusan Kepala BSKAP Nomor 046/H/KR/2025','https://guru.kemendikdasmen.go.id/kurikulum/referensi-penerapan/capaian-pembelajaran/sd-sma/seni-rupa/fase-a/','2025',1);

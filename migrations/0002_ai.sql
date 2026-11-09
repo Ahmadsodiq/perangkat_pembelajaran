@@ -1,0 +1,9 @@
+CREATE TABLE IF NOT EXISTS mata_pelajaran(id TEXT PRIMARY KEY,kode TEXT NOT NULL UNIQUE,nama TEXT NOT NULL,kelas INTEGER NOT NULL DEFAULT 1,fase TEXT NOT NULL DEFAULT 'A',aktif INTEGER NOT NULL DEFAULT 1);
+CREATE TABLE IF NOT EXISTS capaian_pembelajaran(id TEXT PRIMARY KEY,mata_pelajaran_id TEXT NOT NULL,fase TEXT NOT NULL,elemen TEXT NOT NULL,cp TEXT NOT NULL,sumber TEXT,sumber_url TEXT,versi TEXT,aktif INTEGER NOT NULL DEFAULT 1,FOREIGN KEY(mata_pelajaran_id) REFERENCES mata_pelajaran(id));
+CREATE INDEX IF NOT EXISTS idx_cp_mapel ON capaian_pembelajaran(mata_pelajaran_id,aktif);
+CREATE TABLE IF NOT EXISTS ai_config(id INTEGER PRIMARY KEY CHECK(id=1),provider TEXT NOT NULL DEFAULT 'groq',model TEXT NOT NULL DEFAULT 'openai/gpt-oss-20b',free_only INTEGER NOT NULL DEFAULT 1,global_daily_requests INTEGER NOT NULL DEFAULT 500,global_daily_tokens INTEGER NOT NULL DEFAULT 150000,user_daily_requests INTEGER NOT NULL DEFAULT 30,user_minute_requests INTEGER NOT NULL DEFAULT 10,max_output_tokens INTEGER NOT NULL DEFAULT 3000);
+INSERT OR IGNORE INTO ai_config(id) VALUES(1);
+CREATE TABLE IF NOT EXISTS ai_daily_quota(usage_date TEXT PRIMARY KEY,requests INTEGER NOT NULL DEFAULT 0,total_tokens INTEGER NOT NULL DEFAULT 0,blocked INTEGER NOT NULL DEFAULT 0,updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+CREATE TABLE IF NOT EXISTS ai_usage(id TEXT PRIMARY KEY,user_id TEXT NOT NULL,provider TEXT NOT NULL,model TEXT NOT NULL,status TEXT NOT NULL CHECK(status IN ('reserved','success','failed','blocked')),input_tokens INTEGER NOT NULL DEFAULT 0,output_tokens INTEGER NOT NULL DEFAULT 0,total_tokens INTEGER NOT NULL DEFAULT 0,error_code TEXT,created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_user_date ON ai_usage(user_id,created_at DESC);
+INSERT OR IGNORE INTO mata_pelajaran VALUES('mat-1','MAT','Matematika',1,'A',1);
