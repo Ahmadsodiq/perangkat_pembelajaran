@@ -146,6 +146,13 @@ textarea{resize:vertical;line-height:1.6}
 .searchBar svg{color:#8a8797;flex-shrink:0}
 .searchBar input{box-shadow:none;background:transparent;padding:13px 0}
 .profileCard{text-align:center;max-width:520px;margin:auto}
+.adminList{display:grid;gap:16px}
+.adminRow{display:flex;justify-content:space-between;gap:18px;align-items:flex-start;flex-wrap:wrap}
+.adminInfo{display:grid;gap:4px;min-width:220px}
+.adminInfo span{color:#55536a}
+.adminInfo small{color:#888}
+.adminActions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.adminPill{background:#44358d;color:#fff}
 .profileCard form{text-align:left}
 .profileCard .bigAvatar{width:90px;height:90px;margin:6px auto 10px;display:grid;place-items:center;font-size:32px}
 .bigAvatar{width:90px;height:90px;font-size:32px}
