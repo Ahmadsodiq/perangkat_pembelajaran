@@ -89,7 +89,17 @@ textarea{resize:vertical;line-height:1.6}
 .stats b{font-size:29px}
 .stats small{color:#777485}
 .statIcon{grid-row:span 2;width:54px;height:54px;border-radius:18px;display:grid;place-items:center;color:#fff}
-.violet{background:#7868d1}.orange{background:var(--orange)}.cyan{background:var(--cyan)}
+.violet{background:#7868d1}.orange{background:var(--orange)}.cyan{background:var(--cyan)}.rose{background:var(--coral)}
+.clickable{cursor:pointer}
+.waliTabs{display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap}
+.waliTabs button{padding:10px 18px;border-radius:999px;border:1px solid #e6e2f5;background:#fff;font-weight:700;color:#55536a;cursor:pointer}
+.waliTabs button.active{background:var(--purple);color:#fff;border-color:var(--purple)}
+.absRadios{display:flex;gap:8px;flex-wrap:wrap}
+.absRadios label{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;border:1px solid #e6e2f5;font-weight:800;color:#55536a;cursor:pointer}
+.absRadios label.on{background:var(--purple);color:#fff;border-color:var(--purple)}
+.absRadios input{position:absolute;opacity:0;pointer-events:none}
+.skorInput{width:96px;padding:12px 14px;border:1px solid #e6e2f5;border-radius:14px;font-weight:800;text-align:center;outline:none;background:#f8f7fd}
+.skorInput:focus{border-color:var(--purple);box-shadow:0 0 0 4px rgba(68,53,141,.1)}
 .grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:22px}
 .row{display:flex;align-items:center;justify-content:space-between}
 .quota h3{margin:5px 0}
