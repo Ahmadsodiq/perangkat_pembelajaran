@@ -1,6 +1,631 @@
-import {Hono} from'hono';import{cors}from'hono/cors';import{sign,verify}from'hono/jwt';
-type Env={DB:D1Database;JWT_SECRET:string;GROQ_API_KEY:string;ASSETS:Fetcher};type V={userId:string;jti:string;exp:number};const app=new Hono<{Bindings:Env,Variables:V}>();app.use('/api/*',cors());const te=new TextEncoder(),b64=(a:ArrayBuffer)=>btoa(String.fromCharCode(...new Uint8Array(a)));async function hp(p:string,s?:string){s=s||crypto.randomUUID()+crypto.randomUUID();const k=await crypto.subtle.importKey('raw',te.encode(p),'PBKDF2',false,['deriveBits']);const x=await crypto.subtle.deriveBits({name:'PBKDF2',salt:te.encode(s),iterations:100000,hash:'SHA-256'},k,256);return{hash:b64(x),salt:s}}async function auth(c:any,n:any){const h=c.req.header('Authorization')||'';if(!h.startsWith('Bearer '))return c.json({error:'UNAUTHORIZED'},401);try{const p:any=await verify(h.slice(7),c.env.JWT_SECRET,'HS256');if(await c.env.DB.prepare('SELECT jti FROM revoked_tokens WHERE jti=?').bind(p.jti).first())return c.json({error:'TOKEN_REVOKED'},401);c.set('userId',p.sub);c.set('jti',p.jti);c.set('exp',p.exp);await n()}catch{return c.json({error:'UNAUTHORIZED'},401)}}
-app.get('/api/health',c=>c.json({ok:true,service:'PerangkatKelas1',version:'final'}));app.post('/api/auth/register',async c=>{const b:any=await c.req.json(),email=String(b.email||'').trim().toLowerCase(),nama=String(b.nama||'').trim(),pw=String(b.password||'');if(nama.length<3||pw.length<8||!email.includes('@'))return c.json({error:'VALIDATION_ERROR'},400);if(await c.env.DB.prepare('SELECT id FROM users WHERE email=?').bind(email).first())return c.json({error:'EMAIL_EXISTS'},409);const id=crypto.randomUUID(),p=await hp(pw);await c.env.DB.prepare('INSERT INTO users(id,nama,email,password_hash,password_salt,sekolah) VALUES(?,?,?,?,?,?)').bind(id,nama,email,p.hash,p.salt,b.sekolah||null).run();return c.json({success:true,user:{id,nama,email,sekolah:b.sekolah||null,role:'guru'}},201)});app.post('/api/auth/login',async c=>{const b:any=await c.req.json(),u:any=await c.env.DB.prepare('SELECT * FROM users WHERE email=?').bind(String(b.email||'').toLowerCase()).first();if(!u)return c.json({error:'INVALID_CREDENTIALS'},401);if((await hp(String(b.password||''),u.password_salt)).hash!==u.password_hash)return c.json({error:'INVALID_CREDENTIALS'},401);const now=Math.floor(Date.now()/1000),jti=crypto.randomUUID(),exp=now+86400,token=await sign({sub:u.id,jti,exp,iat:now,role:u.role},c.env.JWT_SECRET,'HS256');return c.json({success:true,token,expires_in:86400,user:{id:u.id,nama:u.nama,email:u.email,sekolah:u.sekolah,role:u.role}})});app.use('/api/profile',auth);app.use('/api/dashboard',auth);app.use('/api/perangkat*',auth);app.use('/api/mapel',auth);app.use('/api/cp*',auth);app.use('/api/buku*',auth);app.use('/api/materi-buku*',auth);app.use('/api/ai/*',auth);app.use('/api/generate*',auth);
-app.get('/api/profile',async c=>c.json({user:await c.env.DB.prepare('SELECT id,nama,email,sekolah,role FROM users WHERE id=?').bind(c.get('userId')).first()}));app.get('/api/dashboard',async c=>{const x:any=await c.env.DB.prepare('SELECT COUNT(*) n FROM perangkat WHERE user_id=?').bind(c.get('userId')).first(),r=await c.env.DB.prepare('SELECT id,jenis,judul,status,updated_at FROM perangkat WHERE user_id=? ORDER BY updated_at DESC LIMIT 5').bind(c.get('userId')).all();return c.json({total_perangkat:Number(x?.n||0),recent:r.results})});app.get('/api/perangkat',async c=>{const r=await c.env.DB.prepare('SELECT * FROM perangkat WHERE user_id=? ORDER BY updated_at DESC').bind(c.get('userId')).all();return c.json({data:r.results})});app.get('/api/mapel',async c=>c.json({data:(await c.env.DB.prepare("SELECT * FROM mata_pelajaran WHERE aktif=1 AND fase='A' ORDER BY nama").all()).results}));app.get('/api/cp',async c=>{const m=c.req.query('mapel_id');return c.json({data:(await c.env.DB.prepare('SELECT * FROM capaian_pembelajaran WHERE aktif=1 AND mata_pelajaran_id=? ORDER BY elemen').bind(m).all()).results})});app.get('/api/buku',async c=>c.json({data:(await c.env.DB.prepare('SELECT * FROM buku_referensi WHERE aktif=1').all()).results}));app.get('/api/buku/:id/materi',async c=>{const s=Number(c.req.query('semester')||1);return c.json({data:(await c.env.DB.prepare('SELECT * FROM materi_buku WHERE buku_id=? AND semester=? AND aktif=1 ORDER BY urutan').bind(c.req.param('id'),s).all()).results})});app.get('/api/materi-buku/:id',async c=>{const id=c.req.param('id'),m=await c.env.DB.prepare('SELECT * FROM materi_buku WHERE id=?').bind(id).first(),cp=await c.env.DB.prepare('SELECT c.* FROM materi_buku_cp r JOIN cp_muatan_lokal c ON c.id=r.cp_mulok_id WHERE r.materi_buku_id=?').bind(id).all();return c.json({data:m,cp:cp.results})});
-function day(){return new Date().toISOString().slice(0,10)}async function reserve(db:D1Database,u:string){const cfg:any=await db.prepare('SELECT * FROM ai_config WHERE id=1').first();await db.prepare('INSERT OR IGNORE INTO ai_daily_quota(usage_date) VALUES(?)').bind(day()).run();const q:any=await db.prepare('SELECT * FROM ai_daily_quota WHERE usage_date=?').bind(day()).first(),n:any=await db.prepare("SELECT COUNT(*) n FROM ai_usage WHERE user_id=? AND created_at>=datetime('now','start of day') AND status IN ('reserved','success')").bind(u).first();if(!cfg||cfg.free_only!==1||q.blocked||q.requests>=cfg.global_daily_requests||q.total_tokens>=cfg.global_daily_tokens)throw Error('FREE_QUOTA_EXHAUSTED');if(+n.n>=cfg.user_daily_requests)throw Error('USER_DAILY_LIMIT');const id=crypto.randomUUID();await db.prepare('UPDATE ai_daily_quota SET requests=requests+1 WHERE usage_date=?').bind(day()).run();await db.prepare("INSERT INTO ai_usage(id,user_id,provider,model,status) VALUES(?,?,'groq',?,'reserved')").bind(id,u,cfg.model).run();return{id,cfg}}async function groq(env:Env,cfg:any,prompt:string){const r=await fetch('https://api.groq.com/openai/v1/chat/completions',{method:'POST',headers:{Authorization:`Bearer ${env.GROQ_API_KEY}`,'Content-Type':'application/json'},body:JSON.stringify({model:cfg.model,messages:[{role:'system',content:'Anda membantu guru Kelas 1 SD menyusun perangkat pembelajaran. Gunakan CP yang diberikan dan kembalikan JSON valid dengan judul, tujuan_pembelajaran, kegiatan_pendahuluan, kegiatan_inti, kegiatan_penutup, asesmen, remedial, pengayaan, refleksi_guru, refleksi_siswa.'},{role:'user',content:prompt}],response_format:{type:'json_object'},temperature:.4,max_completion_tokens:cfg.max_output_tokens||3000})});const j:any=await r.json();if(!r.ok)throw Error(r.status===429?'PROVIDER_QUOTA_EXHAUSTED':'GROQ_ERROR');return{data:JSON.parse(j.choices[0].message.content),usage:j.usage||{}}}async function finish(db:D1Database,id:string,g:any){const i=g.usage.prompt_tokens||0,o=g.usage.completion_tokens||0;await db.prepare("UPDATE ai_usage SET status='success',input_tokens=?,output_tokens=?,total_tokens=? WHERE id=?").bind(i,o,i+o,id).run();await db.prepare('UPDATE ai_daily_quota SET total_tokens=total_tokens+? WHERE usage_date=?').bind(i+o,day()).run()}
-app.get('/api/ai/quota',async c=>{const cfg:any=await c.env.DB.prepare('SELECT * FROM ai_config WHERE id=1').first(),q:any=await c.env.DB.prepare('SELECT * FROM ai_daily_quota WHERE usage_date=?').bind(day()).first(),u:any=await c.env.DB.prepare("SELECT COUNT(*) n FROM ai_usage WHERE user_id=? AND created_at>=datetime('now','start of day') AND status IN ('reserved','success')").bind(c.get('userId')).first();return c.json({mode:'FREE_ONLY',model:cfg.model,global:{requests:q?.requests||0,request_limit:cfg.global_daily_requests,tokens:q?.total_tokens||0,token_limit:cfg.global_daily_tokens,blocked:!!q?.blocked},user:{requests_today:+(u?.n||0),request_limit:cfg.user_daily_requests}})});async function create(c:any,jenis:string,materi:string,cptext:string,title?:string){const r=await reserve(c.env.DB,c.get('userId'));try{const g=await groq(c.env,r.cfg,`Jenis ${jenis}; Kelas 1/Fase A; materi ${materi}; CP: ${cptext}`);await finish(c.env.DB,r.id,g);const id=crypto.randomUUID(),judul=title||g.data.judul||materi;await c.env.DB.prepare("INSERT INTO perangkat(id,user_id,jenis,judul,materi,content_json,status) VALUES(?,?,?,?,?,?,'draft')").bind(id,c.get('userId'),jenis,judul,materi,JSON.stringify(g.data)).run();return c.json({success:true,id,data:g.data,usage:g.usage})}catch(e:any){await c.env.DB.prepare("UPDATE ai_usage SET status='failed',error_code=? WHERE id=?").bind(e.message,r.id).run();throw e}}app.post('/api/generate-mulok',async c=>{try{const b:any=await c.req.json(),cp:any=await c.env.DB.prepare('SELECT * FROM cp_muatan_lokal WHERE id=?').bind(b.cp_mulok_id).first();if(!cp)return c.json({error:'CP_MULOK_NOT_FOUND'},404);return create(c,b.jenis||'modul_ajar',b.materi,cp.capaian,b.judul)}catch(e:any){return c.json({success:false,code:e.message,message:e.message.includes('QUOTA')||e.message.includes('LIMIT')?'Kuota AI gratis mencapai batas. Tidak ada fallback berbayar.':'Generator gagal.'},e.message.includes('QUOTA')||e.message.includes('LIMIT')?429:500)}});app.post('/api/generate',async c=>{try{const b:any=await c.req.json(),cp:any=await c.env.DB.prepare('SELECT * FROM capaian_pembelajaran WHERE id=?').bind(b.cp_id).first();if(!cp)return c.json({error:'CP_NOT_FOUND'},404);return create(c,b.jenis,b.materi,cp.cp,b.judul)}catch(e:any){return c.json({success:false,code:e.message},500)}});app.all('/api/*',c=>c.json({error:'NOT_FOUND'},404));app.get('*',c=>c.env.ASSETS.fetch(c.req.raw));app.onError((e,c)=>{console.error(e);return c.json({error:'INTERNAL_ERROR',message:e.message},500)});export default app;
+import { Hono } from 'hono';
+import { cors } from 'hono/cors';
+import { sign, verify } from 'hono/jwt';
+
+// ============================================================
+// PerangkatKelas1 — backend (versi perbaikan)
+// Cloudflare Workers + Hono + D1
+// Perbaikan kritis:
+//  - Logout benar-benar mencabut token (revoked_tokens)
+//  - CRUD perangkat lengkap + PATCH profil + endpoint Muatan Lokal
+//  - CORS dibatasi lewat FRONTEND_ORIGIN (env, pisah koma)
+//  - Rate limit login/register (per IP, di memori Worker)
+//  - Batas kuota AI per menit benar-benar ditegakkan
+//  - Reserve kuota atomik (UPDATE ... WHERE) anti race condition
+//  - PBKDF2 210.000 iterasi (sesuai README)
+//  - Respons Groq divalidasi, error internal tidak bocor ke klien
+//  - Audit log ditulis untuk perubahan perangkat
+// ============================================================
+
+type Env = {
+  DB: D1Database;
+  JWT_SECRET: string;
+  GROQ_API_KEY: string;
+  FRONTEND_ORIGIN?: string;
+  ASSETS: Fetcher;
+};
+
+type Variables = { userId: string; jti: string; exp: number };
+
+const app = new Hono<{ Bindings: Env; Variables: Variables }>();
+
+// ---------- CORS ----------
+app.use(
+  '/api/*',
+  cors({
+    origin: (origin, c) => {
+      const allowed = (c.env.FRONTEND_ORIGIN || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      // Belum diset: izinkan semua (mode pengembangan).
+      // Produksi: set FRONTEND_ORIGIN ke domain frontend, misal
+      // https://perangkatkelas1.pages.dev
+      if (allowed.length === 0) return origin || '*';
+      if (origin && allowed.includes(origin)) return origin;
+      return allowed[0];
+    },
+    allowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowHeaders: ['Content-Type', 'Authorization'],
+    maxAge: 86400,
+  }),
+);
+
+// ---------- Util ----------
+const te = new TextEncoder();
+const b64 = (a: ArrayBuffer) =>
+  btoa(String.fromCharCode(...new Uint8Array(a)));
+
+const JENIS_PERANGKAT = [
+  'modul_ajar',
+  'atp',
+  'tujuan_pembelajaran',
+  'asesmen',
+  'lkpd',
+  'rubrik',
+  'bahan_ajar',
+] as const;
+
+const STATUS_PERANGKAT = ['draft', 'selesai', 'arsip'] as const;
+
+function err(c: any, status: number, code: string) {
+  return c.json({ success: false, error: code }, status);
+}
+
+async function audit(
+  db: D1Database,
+  userId: string | null,
+  action: string,
+  entityType?: string,
+  entityId?: string,
+) {
+  try {
+    await db
+      .prepare(
+        'INSERT INTO audit_logs(id,user_id,action,entity_type,entity_id) VALUES(?,?,?,?,?)',
+      )
+      .bind(crypto.randomUUID(), userId, action, entityType || null, entityId || null)
+      .run();
+  } catch {
+    // Audit tidak boleh menggagalkan aksi utama.
+  }
+}
+
+// PBKDF2 210.000 iterasi, sesuai README.
+async function hashPassword(p: string, s?: string) {
+  s = s || crypto.randomUUID() + crypto.randomUUID();
+  const k = await crypto.subtle.importKey('raw', te.encode(p), 'PBKDF2', false, [
+    'deriveBits',
+  ]);
+  const x = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: te.encode(s), iterations: 210000, hash: 'SHA-256' },
+    k,
+    256,
+  );
+  return { hash: b64(x), salt: s };
+}
+
+// ---------- Rate limit sederhana (per IP, per isolate Worker) ----------
+// Catatan: ini lapisan pertama. Untuk produksi multi-isolate yang ketat,
+// pindahkan ke D1 / Durable Object. Rate limit ini cukup untuk
+// menghambat brute force login/register.
+const attempts = new Map<string, { count: number; resetAt: number }>();
+function rateLimited(key: string, limit: number, windowMs: number): boolean {
+  const now = Date.now();
+  const cur = attempts.get(key);
+  if (!cur || now > cur.resetAt) {
+    attempts.set(key, { count: 1, resetAt: now + windowMs });
+    return false;
+  }
+  cur.count += 1;
+  return cur.count > limit;
+}
+function clientIp(c: any): string {
+  return (
+    c.req.header('CF-Connecting-IP') ||
+    c.req.header('X-Forwarded-For')?.split(',')[0]?.trim() ||
+    'unknown'
+  );
+}
+
+// ---------- Auth ----------
+async function auth(c: any, next: any) {
+  const h = c.req.header('Authorization') || '';
+  if (!h.startsWith('Bearer ')) return err(c, 401, 'UNAUTHORIZED');
+  try {
+    const p: any = await verify(h.slice(7), c.env.JWT_SECRET, 'HS256');
+    const revoked = await c.env.DB.prepare(
+      'SELECT jti FROM revoked_tokens WHERE jti=?',
+    )
+      .bind(p.jti)
+      .first();
+    if (revoked) return err(c, 401, 'TOKEN_REVOKED');
+    c.set('userId', p.sub);
+    c.set('jti', p.jti);
+    c.set('exp', p.exp);
+    await next();
+  } catch {
+    return err(c, 401, 'UNAUTHORIZED');
+  }
+}
+
+app.get('/api/health', (c) =>
+  c.json({ ok: true, service: 'PerangkatKelas1', version: 'perbaikan-1' }),
+);
+
+// ---------- Auth: register / login / logout ----------
+app.post('/api/auth/register', async (c) => {
+  if (rateLimited('register:' + clientIp(c), 10, 15 * 60 * 1000)) {
+    return err(c, 429, 'TOO_MANY_REQUESTS');
+  }
+  let b: any;
+  try {
+    b = await c.req.json();
+  } catch {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const email = String(b.email || '').trim().toLowerCase();
+  const nama = String(b.nama || '').trim();
+  const pw = String(b.password || '');
+  const sekolah = String(b.sekolah || '').trim() || null;
+  if (
+    nama.length < 3 ||
+    nama.length > 100 ||
+    pw.length < 8 ||
+    pw.length > 128 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const exists = await c.env.DB.prepare('SELECT id FROM users WHERE email=?')
+    .bind(email)
+    .first();
+  if (exists) return err(c, 409, 'EMAIL_EXISTS');
+
+  const id = crypto.randomUUID();
+  const p = await hashPassword(pw);
+  await c.env.DB.prepare(
+    'INSERT INTO users(id,nama,email,password_hash,password_salt,sekolah) VALUES(?,?,?,?,?,?)',
+  )
+    .bind(id, nama, email, p.hash, p.salt, sekolah)
+    .run();
+  await audit(c.env.DB, id, 'register', 'user', id);
+  return c.json(
+    { success: true, user: { id, nama, email, sekolah, role: 'guru' } },
+    201,
+  );
+});
+
+app.post('/api/auth/login', async (c) => {
+  if (rateLimited('login:' + clientIp(c), 10, 15 * 60 * 1000)) {
+    return err(c, 429, 'TOO_MANY_REQUESTS');
+  }
+  let b: any;
+  try {
+    b = await c.req.json();
+  } catch {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const u: any = await c.env.DB.prepare('SELECT * FROM users WHERE email=?')
+    .bind(String(b.email || '').toLowerCase())
+    .first();
+  if (!u) return err(c, 401, 'INVALID_CREDENTIALS');
+  const p = await hashPassword(String(b.password || ''), u.password_salt);
+  if (p.hash !== u.password_hash) return err(c, 401, 'INVALID_CREDENTIALS');
+
+  const now = Math.floor(Date.now() / 1000);
+  const jti = crypto.randomUUID();
+  const exp = now + 86400;
+  const token = await sign(
+    { sub: u.id, jti, exp, iat: now, role: u.role },
+    c.env.JWT_SECRET,
+    'HS256',
+  );
+  await audit(c.env.DB, u.id, 'login', 'user', u.id);
+  return c.json({
+    success: true,
+    token,
+    expires_in: 86400,
+    user: { id: u.id, nama: u.nama, email: u.email, sekolah: u.sekolah, role: u.role },
+  });
+});
+
+// Logout: token dimasukkan ke revoke list sampai kedaluwarsa.
+// Sebelum perbaikan ini, endpoint ini tidak ada — logout hanya
+// menghapus token di HP, token tetap berlaku 24 jam.
+app.post('/api/auth/logout', auth, async (c) => {
+  await c.env.DB.prepare(
+    'INSERT OR IGNORE INTO revoked_tokens(jti,user_id,expires_at) VALUES(?,?,?)',
+  )
+    .bind(c.get('jti'), c.get('userId'), c.get('exp'))
+    .run();
+  await audit(c.env.DB, c.get('userId'), 'logout', 'user', c.get('userId'));
+  return c.json({ success: true });
+});
+
+// ---------- Rute yang butuh login ----------
+app.use('/api/profile', auth);
+app.use('/api/dashboard', auth);
+app.use('/api/perangkat*', auth);
+app.use('/api/mapel', auth);
+app.use('/api/cp*', auth);
+app.use('/api/mulok*', auth);
+app.use('/api/buku*', auth);
+app.use('/api/materi-buku*', auth);
+app.use('/api/ai/*', auth);
+app.use('/api/generate*', auth);
+
+// ---------- Profil ----------
+app.get('/api/profile', async (c) => {
+  const user = await c.env.DB.prepare(
+    'SELECT id,nama,email,sekolah,role FROM users WHERE id=?',
+  )
+    .bind(c.get('userId'))
+    .first();
+  return c.json({ user });
+});
+
+app.patch('/api/profile', async (c) => {
+  let b: any;
+  try {
+    b = await c.req.json();
+  } catch {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const nama = String(b.nama ?? '').trim();
+  const sekolah = String(b.sekolah ?? '').trim();
+  if (nama.length < 3 || nama.length > 100 || sekolah.length > 120) {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  await c.env.DB.prepare(
+    "UPDATE users SET nama=?,sekolah=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+  )
+    .bind(nama, sekolah || null, c.get('userId'))
+    .run();
+  await audit(c.env.DB, c.get('userId'), 'update_profil', 'user', c.get('userId'));
+  const user = await c.env.DB.prepare(
+    'SELECT id,nama,email,sekolah,role FROM users WHERE id=?',
+  )
+    .bind(c.get('userId'))
+    .first();
+  return c.json({ success: true, user });
+});
+
+// ---------- Dashboard ----------
+app.get('/api/dashboard', async (c) => {
+  const x: any = await c.env.DB.prepare(
+    'SELECT COUNT(*) n FROM perangkat WHERE user_id=?',
+  )
+    .bind(c.get('userId'))
+    .first();
+  const r = await c.env.DB.prepare(
+    'SELECT id,jenis,judul,status,updated_at FROM perangkat WHERE user_id=? ORDER BY updated_at DESC LIMIT 5',
+  )
+    .bind(c.get('userId'))
+    .all();
+  return c.json({ total_perangkat: Number(x?.n || 0), recent: r.results });
+});
+
+// ---------- Perangkat: CRUD lengkap ----------
+app.get('/api/perangkat', async (c) => {
+  const r = await c.env.DB.prepare(
+    'SELECT * FROM perangkat WHERE user_id=? ORDER BY updated_at DESC',
+  )
+    .bind(c.get('userId'))
+    .all();
+  return c.json({ data: r.results });
+});
+
+app.get('/api/perangkat/:id', async (c) => {
+  const d: any = await c.env.DB.prepare(
+    'SELECT * FROM perangkat WHERE id=? AND user_id=?',
+  )
+    .bind(c.req.param('id'), c.get('userId'))
+    .first();
+  if (!d) return err(c, 404, 'NOT_FOUND');
+  return c.json({ data: d });
+});
+
+app.post('/api/perangkat', async (c) => {
+  let b: any;
+  try {
+    b = await c.req.json();
+  } catch {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const jenis = String(b.jenis || '');
+  const judul = String(b.judul || '').trim();
+  const materi = String(b.materi || '').trim();
+  if (!JENIS_PERANGKAT.includes(jenis as any) || judul.length < 3 || judul.length > 200) {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(
+    "INSERT INTO perangkat(id,user_id,jenis,judul,materi,content_json,status) VALUES(?,?,?,?,?,?,'draft')",
+  )
+    .bind(id, c.get('userId'), jenis, judul, materi || null, JSON.stringify(b.content_json || {}))
+    .run();
+  await audit(c.env.DB, c.get('userId'), 'buat_perangkat', 'perangkat', id);
+  return c.json({ success: true, id }, 201);
+});
+
+app.put('/api/perangkat/:id', async (c) => {
+  let b: any;
+  try {
+    b = await c.req.json();
+  } catch {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const id = c.req.param('id');
+  const judul = String(b.judul ?? '').trim();
+  const materi = String(b.materi ?? '').trim();
+  const status = String(b.status ?? 'draft');
+  if (judul.length < 3 || judul.length > 200 || !STATUS_PERANGKAT.includes(status as any)) {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const cur: any = await c.env.DB.prepare(
+    'SELECT id FROM perangkat WHERE id=? AND user_id=?',
+  )
+    .bind(id, c.get('userId'))
+    .first();
+  if (!cur) return err(c, 404, 'NOT_FOUND');
+  await c.env.DB.prepare(
+    "UPDATE perangkat SET judul=?,materi=?,content_json=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?",
+  )
+    .bind(judul, materi || null, JSON.stringify(b.content_json || {}), status, id, c.get('userId'))
+    .run();
+  await audit(c.env.DB, c.get('userId'), 'ubah_perangkat', 'perangkat', id);
+  return c.json({ success: true });
+});
+
+app.delete('/api/perangkat/:id', async (c) => {
+  const id = c.req.param('id');
+  const r: any = await c.env.DB.prepare(
+    'DELETE FROM perangkat WHERE id=? AND user_id=?',
+  )
+    .bind(id, c.get('userId'))
+    .run();
+  if (!r.meta || r.meta.changes === 0) return err(c, 404, 'NOT_FOUND');
+  await audit(c.env.DB, c.get('userId'), 'hapus_perangkat', 'perangkat', id);
+  return c.json({ success: true });
+});
+
+// ---------- Mapel & CP ----------
+app.get('/api/mapel', async (c) =>
+  c.json({
+    data: (
+      await c.env.DB.prepare(
+        "SELECT * FROM mata_pelajaran WHERE aktif=1 AND fase='A' ORDER BY nama",
+      ).all()
+    ).results,
+  }),
+);
+
+app.get('/api/cp', async (c) => {
+  const m = c.req.query('mapel_id');
+  if (!m) return err(c, 400, 'VALIDATION_ERROR');
+  return c.json({
+    data: (
+      await c.env.DB.prepare(
+        'SELECT * FROM capaian_pembelajaran WHERE aktif=1 AND mata_pelajaran_id=? ORDER BY elemen',
+      )
+        .bind(m)
+        .all()
+    ).results,
+  });
+});
+
+app.get('/api/cp/:id', async (c) => {
+  const d = await c.env.DB.prepare(
+    'SELECT * FROM capaian_pembelajaran WHERE id=? AND aktif=1',
+  )
+    .bind(c.req.param('id'))
+    .first();
+  if (!d) return err(c, 404, 'NOT_FOUND');
+  return c.json({ data: d });
+});
+
+// ---------- Muatan Lokal (baru — dulu hanya ada di README) ----------
+app.get('/api/mulok', async (c) => {
+  const provinsi = c.req.query('provinsi');
+  const kab = c.req.query('kabupaten_kota');
+  let sql = 'SELECT * FROM muatan_lokal WHERE aktif=1';
+  const params: string[] = [];
+  if (provinsi) {
+    sql += ' AND provinsi=?';
+    params.push(provinsi);
+  }
+  if (kab) {
+    sql += ' AND kabupaten_kota=?';
+    params.push(kab);
+  }
+  sql += ' ORDER BY provinsi, kabupaten_kota';
+  const r = await c.env.DB.prepare(sql).bind(...params).all();
+  return c.json({ data: r.results });
+});
+
+app.get('/api/mulok/:id/cp', async (c) => {
+  const r = await c.env.DB.prepare(
+    'SELECT * FROM cp_muatan_lokal WHERE muatan_lokal_id=? AND aktif=1 ORDER BY elemen',
+  )
+    .bind(c.req.param('id'))
+    .all();
+  return c.json({ data: r.results });
+});
+
+// ---------- Buku Wasis Basa ----------
+app.get('/api/buku', async (c) =>
+  c.json({
+    data: (
+      await c.env.DB.prepare('SELECT * FROM buku_referensi WHERE aktif=1').all()
+    ).results,
+  }),
+);
+
+app.get('/api/buku/:id/materi', async (c) => {
+  const s = Number(c.req.query('semester') || 1);
+  if (s !== 1 && s !== 2) return err(c, 400, 'VALIDATION_ERROR');
+  return c.json({
+    data: (
+      await c.env.DB.prepare(
+        'SELECT * FROM materi_buku WHERE buku_id=? AND semester=? AND aktif=1 ORDER BY urutan',
+      )
+        .bind(c.req.param('id'), s)
+        .all()
+    ).results,
+  });
+});
+
+app.get('/api/materi-buku/:id', async (c) => {
+  const id = c.req.param('id');
+  const m = await c.env.DB.prepare('SELECT * FROM materi_buku WHERE id=?')
+    .bind(id)
+    .first();
+  if (!m) return err(c, 404, 'NOT_FOUND');
+  const cp = await c.env.DB.prepare(
+    'SELECT c.* FROM materi_buku_cp r JOIN cp_muatan_lokal c ON c.id=r.cp_mulok_id WHERE r.materi_buku_id=?',
+  )
+    .bind(id)
+    .all();
+  return c.json({ data: m, cp: cp.results });
+});
+
+// ---------- AI: kuota, Groq, generate ----------
+function day() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+async function reserve(db: D1Database, userId: string) {
+  const cfg: any = await db.prepare('SELECT * FROM ai_config WHERE id=1').first();
+  if (!cfg || cfg.free_only !== 1) throw Error('FREE_QUOTA_EXHAUSTED');
+
+  await db
+    .prepare('INSERT OR IGNORE INTO ai_daily_quota(usage_date) VALUES(?)')
+    .bind(day())
+    .run();
+
+  // Batas per menit — dulu tidak pernah diperiksa.
+  const menit: any = await db
+    .prepare(
+      "SELECT COUNT(*) n FROM ai_usage WHERE user_id=? AND created_at>=datetime('now','-1 minute') AND status IN ('reserved','success')",
+    )
+    .bind(userId)
+    .first();
+  if (+(menit?.n || 0) >= cfg.user_minute_requests) throw Error('USER_MINUTE_LIMIT');
+
+  const harian: any = await db
+    .prepare(
+      "SELECT COUNT(*) n FROM ai_usage WHERE user_id=? AND created_at>=datetime('now','start of day') AND status IN ('reserved','success')",
+    )
+    .bind(userId)
+    .first();
+  if (+(harian?.n || 0) >= cfg.user_daily_requests) throw Error('USER_DAILY_LIMIT');
+
+  // Reserve atomik: naikkan hanya jika masih di bawah batas global.
+  // Ini mencegah dua request bersamaan sama-sama lolos.
+  const upd: any = await db
+    .prepare(
+      'UPDATE ai_daily_quota SET requests=requests+1 WHERE usage_date=? AND requests<? AND total_tokens<?',
+    )
+    .bind(day(), cfg.global_daily_requests, cfg.global_daily_tokens)
+    .run();
+  if (!upd.meta || upd.meta.changes === 0) throw Error('FREE_QUOTA_EXHAUSTED');
+
+  const id = crypto.randomUUID();
+  await db
+    .prepare("INSERT INTO ai_usage(id,user_id,provider,model,status) VALUES(?,?,'groq',?,'reserved')")
+    .bind(id, userId, cfg.model)
+    .run();
+  return { id, cfg };
+}
+
+async function groq(env: Env, cfg: any, prompt: string) {
+  const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+    method: 'POST',
+    headers: {
+      Authorization: `Bearer ${env.GROQ_API_KEY}`,
+      'Content-Type': 'application/json',
+    },
+    body: JSON.stringify({
+      model: cfg.model,
+      messages: [
+        {
+          role: 'system',
+          content:
+            'Anda membantu guru Kelas 1 SD menyusun perangkat pembelajaran. Gunakan CP yang diberikan dan kembalikan JSON valid dengan judul, tujuan_pembelajaran, kegiatan_pendahuluan, kegiatan_inti, kegiatan_penutup, asesmen, remedial, pengayaan, refleksi_guru, refleksi_siswa.',
+        },
+        { role: 'user', content: prompt },
+      ],
+      response_format: { type: 'json_object' },
+      temperature: 0.4,
+      max_completion_tokens: cfg.max_output_tokens || 3000,
+    }),
+  });
+  let j: any = null;
+  try {
+    j = await r.json();
+  } catch {
+    throw Error('GROQ_ERROR');
+  }
+  if (!r.ok) throw Error(r.status === 429 ? 'PROVIDER_QUOTA_EXHAUSTED' : 'GROQ_ERROR');
+  const content = j?.choices?.[0]?.message?.content;
+  if (typeof content !== 'string' || !content.trim()) throw Error('GROQ_BAD_RESPONSE');
+  let data: any;
+  try {
+    data = JSON.parse(content);
+  } catch {
+    throw Error('GROQ_BAD_RESPONSE');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw Error('GROQ_BAD_RESPONSE');
+  }
+  return { data, usage: j.usage || {} };
+}
+
+async function finish(db: D1Database, id: string, g: any) {
+  const i = g.usage.prompt_tokens || 0;
+  const o = g.usage.completion_tokens || 0;
+  await db
+    .prepare(
+      "UPDATE ai_usage SET status='success',input_tokens=?,output_tokens=?,total_tokens=? WHERE id=?",
+    )
+    .bind(i, o, i + o, id)
+    .run();
+  await db
+    .prepare('UPDATE ai_daily_quota SET total_tokens=total_tokens+? WHERE usage_date=?')
+    .bind(i + o, day())
+    .run();
+}
+
+app.get('/api/ai/quota', async (c) => {
+  const cfg: any = await c.env.DB.prepare('SELECT * FROM ai_config WHERE id=1').first();
+  const q: any = await c.env.DB.prepare('SELECT * FROM ai_daily_quota WHERE usage_date=?')
+    .bind(day())
+    .first();
+  const u: any = await c.env.DB.prepare(
+    "SELECT COUNT(*) n FROM ai_usage WHERE user_id=? AND created_at>=datetime('now','start of day') AND status IN ('reserved','success')",
+  )
+    .bind(c.get('userId'))
+    .first();
+  if (!cfg) return err(c, 500, 'AI_NOT_CONFIGURED');
+  return c.json({
+    mode: 'FREE_ONLY',
+    model: cfg.model,
+    global: {
+      requests: q?.requests || 0,
+      request_limit: cfg.global_daily_requests,
+      tokens: q?.total_tokens || 0,
+      token_limit: cfg.global_daily_tokens,
+      blocked: !!q?.blocked,
+    },
+    user: {
+      requests_today: +(u?.n || 0),
+      request_limit: cfg.user_daily_requests,
+    },
+  });
+});
+
+async function create(c: any, jenis: string, materi: string, cptext: string, title?: string) {
+  if (!JENIS_PERANGKAT.includes(jenis as any)) throw Error('VALIDATION_ERROR');
+  if (!materi || materi.trim().length < 3 || materi.length > 200) {
+    throw Error('VA
