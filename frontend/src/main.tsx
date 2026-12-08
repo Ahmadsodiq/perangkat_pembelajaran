@@ -718,6 +718,24 @@ function AkademikNotReady() {
   return <Neo><p className="muted">Fitur ini belum siap: migrasi <b>0011_akademik.sql</b> belum dijalankan di D1. Jalankan migrasi, lalu buka lagi halaman ini.</p></Neo>;
 }
 
+// Muat SheetJS dari CDN saat dibutuhkan saja (tidak menambah
+// dependency build). Dipakai untuk membaca file Excel dan membuat
+// template .xlsx di browser.
+let xlsxPromise: Promise<any> | null = null;
+function loadXLSX(): Promise<any> {
+  if ((window as any).XLSX) return Promise.resolve((window as any).XLSX);
+  if (!xlsxPromise) {
+    xlsxPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';
+      s.onload = () => resolve((window as any).XLSX);
+      s.onerror = () => reject(new Error('Gagal memuat pustaka Excel. Periksa koneksi internet, lalu coba lagi.'));
+      document.head.appendChild(s);
+    });
+  }
+  return xlsxPromise;
+}
+
 function SiswaPage() {
   const [list, setList] = useState<Any[]>([]);
   const [kelas, setKelas] = useState('');
@@ -725,6 +743,10 @@ function SiswaPage() {
   const [toast, setToast] = useState('');
   const [notReady, setNotReady] = useState(false);
   const [f, setF] = useState({ nis: '', nama: '', jk: 'L', kelas: '', tahun_ajaran: '2025/2026' });
+  const [impRows, setImpRows] = useState<Any[]>([]);
+  const [impFile, setImpFile] = useState('');
+  const [impBusy, setImpBusy] = useState(false);
+  const [impResult, setImpResult] = useState<Any | null>(null);
   function load(k = kelas) {
     api('/api/siswa' + (k ? `?kelas=${encodeURIComponent(k)}` : '')).then((j) => setList(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
   }
@@ -740,6 +762,81 @@ function SiswaPage() {
     if (!confirm(`Hapus ${s.nama}? Absensi dan nilainya ikut terhapus.`)) return;
     try { await api(`/api/siswa/${s.id}`, { method: 'DELETE' }); load(); } catch (e: any) { setErr(e.message); }
   }
+
+  async function unduhTemplate() {
+    try {
+      const XLSX = await loadXLSX();
+      const ws = XLSX.utils.aoa_to_sheet([
+        ['NIS', 'Nama', 'JK', 'Kelas', 'Tahun Ajaran'],
+        ['101', 'Budi Santoso', 'L', '1A', '2025/2026'],
+        ['102', 'Siti Aminah', 'P', '1A', '2025/2026'],
+      ]);
+      ws['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 6 }, { wch: 10 }, { wch: 14 }];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Siswa');
+      XLSX.writeFile(wb, 'template-siswa.xlsx');
+    } catch (e: any) { setErr(e.message); }
+  }
+
+  async function pilihFile(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErr(''); setImpResult(null);
+    try {
+      const XLSX = await loadXLSX();
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const aoa: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      // Cari baris header (baris yang mengandung NIS dan Nama).
+      let hIdx = -1; const col: Any = {};
+      for (let i = 0; i < Math.min(aoa.length, 10); i++) {
+        const cells = (aoa[i] || []).map((c: any) => String(c || '').trim().toLowerCase());
+        const hasNis = cells.findIndex((c: string) => c.includes('nis'));
+        const hasNama = cells.findIndex((c: string) => c.includes('nama'));
+        if (hasNis >= 0 && hasNama >= 0) {
+          hIdx = i;
+          col.nis = hasNis; col.nama = hasNama;
+          col.jk = cells.findIndex((c: string) => c === 'jk' || c.includes('jenis kelamin'));
+          col.kelas = cells.findIndex((c: string) => c.includes('kelas'));
+          col.tahun = cells.findIndex((c: string) => c.includes('tahun'));
+          break;
+        }
+      }
+      if (hIdx < 0) { setErr('Header tidak ditemukan. Pastikan file Excel memakai kolom NIS, Nama, JK, Kelas, dan Tahun Ajaran — atau unduh template di atas.'); return; }
+      const rows: Any[] = [];
+      for (let i = hIdx + 1; i < aoa.length; i++) {
+        const r = aoa[i] || [];
+        const nis = String(r[col.nis] ?? '').trim();
+        const nama = String(r[col.nama] ?? '').trim();
+        const kelasV = col.kelas >= 0 ? String(r[col.kelas] ?? '').trim() : '';
+        const jkV = col.jk >= 0 ? String(r[col.jk] ?? '').trim().toUpperCase() : 'L';
+        const tahunV = col.tahun >= 0 ? String(r[col.tahun] ?? '').trim() : '2025/2026';
+        if (!nis && !nama && !kelasV) continue;
+        rows.push({ nis, nama, jk: jkV.startsWith('P') ? 'P' : 'L', kelas: kelasV, tahun_ajaran: tahunV, valid: !!(nis && nama && kelasV && /^\d{4}\/\d{4}$/.test(tahunV)) });
+      }
+      if (!rows.length) { setErr('Tidak ada baris siswa di file ini.'); return; }
+      setImpRows(rows); setImpFile(file.name);
+    } catch (e: any) { setErr(e.message || 'Gagal membaca file Excel.'); }
+  }
+
+  async function imporExcel() {
+    const valid = impRows.filter((r) => r.valid);
+    if (!valid.length) { setErr('Tidak ada baris yang valid untuk diimpor. Lengkapi NIS, Nama, Kelas, dan Tahun Ajaran (format 2025/2026).'); return; }
+    setImpBusy(true); setErr('');
+    let berhasil = 0, duplikat = 0, gagal = impRows.length - valid.length;
+    const errors: Any[] = impRows.filter((r) => !r.valid).map((r) => ({ nis: r.nis || '-', alasan: 'Data tidak lengkap' }));
+    try {
+      for (let i = 0; i < valid.length; i += 100) {
+        const j = await api('/api/siswa/bulk', { method: 'POST', body: JSON.stringify({ items: valid.slice(i, i + 100) }) });
+        berhasil += j.berhasil || 0; duplikat += j.duplikat || 0; gagal += j.gagal || 0;
+        errors.push(...(j.errors || []));
+      }
+      setImpResult({ berhasil, duplikat, gagal, errors: errors.slice(0, 20), total: impRows.length });
+      setImpRows([]); load(); say(`Impor selesai: ${berhasil} berhasil, ${duplikat} duplikat, ${gagal} gagal.`);
+    } catch (e: any) { setErr(e.message); } finally { setImpBusy(false); }
+  }
   return (
     <AkademikShell title="Data Siswa" sub="Daftar siswa Bapak/Ibu — dipakai untuk absensi dan nilai." err={err} toast={toast}>
       {notReady ? <AkademikNotReady /> : <>
@@ -753,6 +850,27 @@ function SiswaPage() {
             <label>Tahun ajaran<input required value={f.tahun_ajaran} onChange={(e) => setF({ ...f, tahun_ajaran: e.target.value })} /></label>
             <button className="primary">Tambah Siswa</button>
           </form>
+        </Neo>
+        <Neo className="formCard">
+          <h2>Impor dari Excel</h2>
+          <p className="muted">File Excel (.xlsx) dengan kolom <b>NIS, Nama, JK, Kelas, Tahun Ajaran</b>. Baris duplikat NIS dilewati, bukan menggagalkan semuanya.</p>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+            <button className="primary compact" onClick={unduhTemplate}><FileText size={17} /> Unduh Template Excel</button>
+            <label className="primary compact" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+              <PlusCircle size={17} /> Pilih File Excel
+              <input type="file" accept=".xlsx,.xls,.csv" onChange={pilihFile} style={{ display: 'none' }} />
+            </label>
+          </div>
+          {impFile && <p className="muted" style={{ marginTop: 12 }}>File: <b>{impFile}</b> — {impRows.length} baris terbaca, {impRows.filter((r) => r.valid).length} valid.</p>}
+          {impRows.length > 0 && <>
+            <div className="overflow-x-auto" style={{ marginTop: 12 }}><table className="w-full text-left text-[12px]"><thead className="bg-slate-50 text-slate-400 font-black uppercase"><tr><th className="p-2">NIS</th><th className="p-2">Nama</th><th className="p-2">JK</th><th className="p-2">Kelas</th><th className="p-2">Tahun</th><th className="p-2">Status</th></tr></thead><tbody className="divide-y">{impRows.slice(0, 10).map((r, i) => <tr key={i} className={r.valid ? '' : 'bg-red-50'}><td className="p-2 font-bold">{r.nis || '-'}</td><td className="p-2 font-bold">{r.nama || '-'}</td><td className="p-2">{r.jk}</td><td className="p-2">{r.kelas || '-'}</td><td className="p-2">{r.tahun_ajaran}</td><td className="p-2">{r.valid ? 'Siap' : 'Tidak lengkap'}</td></tr>)}</tbody></table></div>
+            {impRows.length > 10 && <p className="muted">…dan {impRows.length - 10} baris lagi.</p>}
+            <div style={{ display: 'flex', gap: 10, marginTop: 12 }}>
+              <button className="primary" onClick={imporExcel} disabled={impBusy}>{impBusy ? 'Mengimpor…' : `Impor ${impRows.filter((r) => r.valid).length} Siswa`}</button>
+              <button className="primary compact" style={{ background: '#e6e2f5', color: '#44358d' }} onClick={() => { setImpRows([]); setImpFile(''); }}>Batal</button>
+            </div>
+          </>}
+          {impResult && <div style={{ marginTop: 12 }}><p><b>Impor selesai:</b> {impResult.berhasil} berhasil • {impResult.duplikat} duplikat (dilewati) • {impResult.gagal} gagal, dari {impResult.total} baris.</p>{impResult.errors?.length > 0 && <ul style={{ marginTop: 8, fontSize: 13 }}>{impResult.errors.map((e: Any, i: number) => <li key={i}>NIS {e.nis}: {e.alasan}</li>)}</ul>}</div>}
         </Neo>
         <div className="searchBar"><Search size={18} /><select value={kelas} onChange={(e) => { setKelas(e.target.value); load(e.target.value); }} className="form-input-premium" style={{ border: 'none', background: 'transparent' }}><option value="">Semua kelas</option>{daftarKelas.map((k) => <option key={k} value={k}>{k}</option>)}</select></div>
         <div className="adminList">
