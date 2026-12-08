@@ -4,7 +4,7 @@ import {
   Home, PlusCircle, FolderOpen, UserRound, BookOpen, LogOut, Sparkles,
   ChevronRight, ArrowLeft, Save, Trash2, Printer, Copy, Check, X,
   FileText, Search, Eye, Pencil, Clock, ShieldCheck, KeyRound, UserPlus, Heart,
-  Users, CheckCircle, Award,
+  Users, CheckCircle, Award, Menu,
 } from 'lucide-react';
 import './styles.css';
 
@@ -139,13 +139,20 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
     ['profile', UserRound, 'Profil'],
     ...(me.role === 'admin' ? [['admin', ShieldCheck, 'Admin'] as [string, any, string][]] : []),
   ];
+  // Menu hanya lewat sidebar. Bottom nav dihapus karena menunya sudah
+  // 10 item dan tidak muat di layar HP (terpotong, harus digeser).
+  // Di HP sidebar jadi drawer: dibuka lewat tombol hamburger, ditutup
+  // lewat tombol X, latar gelap, atau setelah memilih menu.
+  const [open, setOpen] = useState(false);
   return <>
-    <aside className="side">
+    <button className="menuFab" onClick={() => setOpen(true)} aria-label="Buka menu"><Menu size={22} /></button>
+    {open && <div className="backdrop" onClick={() => setOpen(false)} />}
+    <aside className={`side${open ? ' open' : ''}`}>
       <div className="logo"><b>PK1</b><span>Perangkat<br />Kelas 1</span></div>
-      <nav>{items.map(([p, I, l]) => <button className={page === p ? 'active' : ''} onClick={() => setPage(p)} key={p}><I size={21} /><span>{l}</span></button>)}</nav>
+      <button className="sideClose" onClick={() => setOpen(false)} aria-label="Tutup menu"><X size={20} /></button>
+      <nav>{items.map(([p, I, l]) => <button className={page === p ? 'active' : ''} onClick={() => { setPage(p); setOpen(false); }} key={p}><I size={21} /><span>{l}</span></button>)}</nav>
       <button className="logout" onClick={logout}><LogOut size={19} />Keluar</button>
     </aside>
-    <nav className="bottom">{items.map(([p, I, l]) => <button className={page === p ? 'active' : ''} onClick={() => setPage(p)} key={p}><I size={21} /><small>{l}</small></button>)}</nav>
   </>;
 }
 
