@@ -300,14 +300,30 @@ app.use('/api/buku*', auth);
 app.use('/api/materi-buku*', auth);
 app.use('/api/ai/*', auth);
 app.use('/api/generate*', auth);
+app.use('/api/wali*', auth);
+app.use('/api/siswa*', auth);
+app.use('/api/absen*', auth);
+app.use('/api/nilai*', auth);
+app.use('/api/jurnal*', auth);
 
 // ---------- Profil ----------
+// Kolom data guru (nip, mapel, jabatan, status, telepon) ditambah di
+// migrasi 0010. SELECT/UPDATE di bawah ini punya fallback ke kolom lama
+// supaya profil tidak rusak kalau migrasi 0010 belum dijalankan.
+async function getProfileUser(db: any, id: string) {
+  try {
+    return await db.prepare(
+      'SELECT id,nama,email,sekolah,role,nip,mapel,jabatan,status,telepon FROM users WHERE id=?',
+    ).bind(id).first();
+  } catch {
+    return await db.prepare(
+      'SELECT id,nama,email,sekolah,role FROM users WHERE id=?',
+    ).bind(id).first();
+  }
+}
+
 app.get('/api/profile', async (c) => {
-  const user = await c.env.DB.prepare(
-    'SELECT id,nama,email,sekolah,role FROM users WHERE id=?',
-  )
-    .bind(c.get('userId'))
-    .first();
+  const user = await getProfileUser(c.env.DB, c.get('userId'));
   return c.json({ user });
 });
 
@@ -320,20 +336,28 @@ app.patch('/api/profile', async (c) => {
   }
   const nama = String(b.nama ?? '').trim();
   const sekolah = String(b.sekolah ?? '').trim();
+  const nip = String(b.nip ?? '').trim().slice(0, 30) || null;
+  const mapel = String(b.mapel ?? '').trim().slice(0, 60) || null;
+  const jabatan = String(b.jabatan ?? '').trim().slice(0, 60) || null;
+  const telepon = String(b.telepon ?? '').trim().slice(0, 20) || null;
   if (nama.length < 3 || nama.length > 100 || sekolah.length > 120) {
     return err(c, 400, 'VALIDATION_ERROR');
   }
-  await c.env.DB.prepare(
-    "UPDATE users SET nama=?,sekolah=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
-  )
-    .bind(nama, sekolah || null, c.get('userId'))
-    .run();
+  try {
+    await c.env.DB.prepare(
+      "UPDATE users SET nama=?,sekolah=?,nip=?,mapel=?,jabatan=?,telepon=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+    )
+      .bind(nama, sekolah || null, nip, mapel, jabatan, telepon, c.get('userId'))
+      .run();
+  } catch {
+    await c.env.DB.prepare(
+      "UPDATE users SET nama=?,sekolah=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+    )
+      .bind(nama, sekolah || null, c.get('userId'))
+      .run();
+  }
   await audit(c.env.DB, c.get('userId'), 'update_profil', 'user', c.get('userId'));
-  const user = await c.env.DB.prepare(
-    'SELECT id,nama,email,sekolah,role FROM users WHERE id=?',
-  )
-    .bind(c.get('userId'))
-    .first();
+  const user = await getProfileUser(c.env.DB, c.get('userId'));
   return c.json({ success: true, user });
 });
 
@@ -345,11 +369,20 @@ app.patch('/api/profile', async (c) => {
 
 // Daftar semua pengguna + jumlah perangkatnya.
 app.get('/api/admin/users', async (c) => {
-  const r = await c.env.DB.prepare(
-    `SELECT u.id,u.nama,u.email,u.sekolah,u.role,u.created_at,
-      (SELECT COUNT(*) FROM perangkat p WHERE p.user_id=u.id) AS total_perangkat
-     FROM users u ORDER BY u.created_at DESC`,
-  ).all();
+  let r: any;
+  try {
+    r = await c.env.DB.prepare(
+      `SELECT u.id,u.nama,u.email,u.sekolah,u.role,u.nip,u.mapel,u.jabatan,u.status,u.telepon,u.created_at,
+        (SELECT COUNT(*) FROM perangkat p WHERE p.user_id=u.id) AS total_perangkat
+       FROM users u ORDER BY u.created_at DESC`,
+    ).all();
+  } catch {
+    r = await c.env.DB.prepare(
+      `SELECT u.id,u.nama,u.email,u.sekolah,u.role,u.created_at,
+        (SELECT COUNT(*) FROM perangkat p WHERE p.user_id=u.id) AS total_perangkat
+       FROM users u ORDER BY u.created_at DESC`,
+    ).all();
+  }
   return c.json({ data: r.results });
 });
 
@@ -365,6 +398,10 @@ app.post('/api/admin/users', async (c) => {
   const nama = String(b.nama || '').trim();
   const pw = String(b.password || '');
   const sekolah = String(b.sekolah || '').trim() || null;
+  const nip = String(b.nip ?? '').trim().slice(0, 30) || null;
+  const mapel = String(b.mapel ?? '').trim().slice(0, 60) || null;
+  const jabatan = String(b.jabatan ?? '').trim().slice(0, 60) || 'Guru Mapel';
+  const telepon = String(b.telepon ?? '').trim().slice(0, 20) || null;
   const role = b.role === 'admin' ? 'admin' : 'guru';
   if (
     nama.length < 3 || nama.length > 100 ||
@@ -379,11 +416,19 @@ app.post('/api/admin/users', async (c) => {
   if (exists) return err(c, 409, 'EMAIL_EXISTS');
   const id = crypto.randomUUID();
   const p = await hashPassword(pw);
-  await c.env.DB.prepare(
-    'INSERT INTO users(id,nama,email,password_hash,password_salt,sekolah,role) VALUES(?,?,?,?,?,?,?)',
-  )
-    .bind(id, nama, email, p.hash, p.salt, sekolah, role)
-    .run();
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO users(id,nama,email,password_hash,password_salt,sekolah,role,nip,mapel,jabatan,telepon) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+    )
+      .bind(id, nama, email, p.hash, p.salt, sekolah, role, nip, mapel, jabatan, telepon)
+      .run();
+  } catch {
+    await c.env.DB.prepare(
+      'INSERT INTO users(id,nama,email,password_hash,password_salt,sekolah,role) VALUES(?,?,?,?,?,?,?)',
+    )
+      .bind(id, nama, email, p.hash, p.salt, sekolah, role)
+      .run();
+  }
   await audit(c.env.DB, c.get('userId'), 'admin_buat_user', 'user', id);
   return c.json(
     { success: true, user: { id, nama, email, sekolah, role } },
@@ -477,6 +522,424 @@ app.delete('/api/admin/users/:id', async (c) => {
   }
   await c.env.DB.prepare('DELETE FROM users WHERE id=?').bind(id).run();
   await audit(c.env.DB, c.get('userId'), 'admin_hapus_user', 'user', id);
+  return c.json({ success: true });
+});
+
+// ---------- Wali Kelas (diambil dari Teacher Admin Pro) ----------
+// Fitur yang dibawa ke PerangkatKelas1: penugasan wali per kelas,
+// catatan wali / bimbingan per siswa, kunjungan rumah, dan rekap.
+// Yang TIDAK dibawa: absensi, nilai, dan jurnal — aplikasi ini tidak
+// punya data siswa/nilai, jadi fitur itu tetap di Teacher Admin Pro.
+// Tabel wali_kelas, catatan_wali, kunjungan_rumah dibuat di migrasi 0010.
+// Kalau migrasi belum dijalankan, endpoint di bawah ini mengembalikan
+// 503 WALI_BELUM_SIAP, bukan crash.
+
+function waliTablesMissing(e: any) {
+  return String(e?.message || e).includes('no such table');
+}
+const TAHUN_RE = /^\d{4}\/\d{4}$/;
+const TGL_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+// Penugasan wali saya.
+app.get('/api/wali', async (c) => {
+  try {
+    const r = await c.env.DB.prepare(
+      'SELECT id,kelas,tahun_ajaran,created_at FROM wali_kelas WHERE user_id=? ORDER BY tahun_ajaran DESC, kelas ASC',
+    ).bind(c.get('userId')).all();
+    return c.json({ data: r.results });
+  } catch (e) {
+    if (waliTablesMissing(e)) return err(c, 503, 'WALI_BELUM_SIAP');
+    throw e;
+  }
+});
+
+app.post('/api/wali', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const tahun = String(b.tahun_ajaran || '').trim();
+  if (!kelas || !TAHUN_RE.test(tahun)) return err(c, 400, 'VALIDATION_ERROR');
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO wali_kelas(id,user_id,kelas,tahun_ajaran) VALUES(?,?,?,?)',
+    ).bind(id, c.get('userId'), kelas, tahun).run();
+  } catch (e: any) {
+    if (waliTablesMissing(e)) return err(c, 503, 'WALI_BELUM_SIAP');
+    if (String(e?.message || '').includes('UNIQUE')) return err(c, 409, 'WALI_SUDAH_ADA');
+    throw e;
+  }
+  await audit(c.env.DB, c.get('userId'), 'wali_tambah', 'wali_kelas', id);
+  return c.json({ success: true, id }, 201);
+});
+
+app.delete('/api/wali/:id', async (c) => {
+  const id = c.req.param('id');
+  const w: any = await c.env.DB.prepare('SELECT user_id FROM wali_kelas WHERE id=?').bind(id).first().catch(() => null);
+  if (!w) return err(c, 404, 'NOT_FOUND');
+  if (w.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  await c.env.DB.prepare('DELETE FROM wali_kelas WHERE id=?').bind(id).run();
+  await audit(c.env.DB, c.get('userId'), 'wali_hapus', 'wali_kelas', id);
+  return c.json({ success: true });
+});
+
+// Semua penugasan wali (hanya admin) — untuk melihat siapa wali tiap kelas.
+app.get('/api/admin/wali', async (c) => {
+  try {
+    const r = await c.env.DB.prepare(
+      `SELECT w.id,w.kelas,w.tahun_ajaran,w.created_at,u.nama AS nama_guru,u.email
+       FROM wali_kelas w JOIN users u ON u.id=w.user_id ORDER BY w.tahun_ajaran DESC, w.kelas ASC`,
+    ).all();
+    return c.json({ data: r.results });
+  } catch (e) {
+    if (waliTablesMissing(e)) return err(c, 503, 'WALI_BELUM_SIAP');
+    throw e;
+  }
+});
+
+// --- Catatan wali / bimbingan ---
+app.get('/api/wali/catatan', async (c) => {
+  try {
+    const kelas = c.req.query('kelas');
+    const r = kelas
+      ? await c.env.DB.prepare('SELECT * FROM catatan_wali WHERE user_id=? AND kelas=? ORDER BY tanggal DESC, created_at DESC').bind(c.get('userId'), kelas).all()
+      : await c.env.DB.prepare('SELECT * FROM catatan_wali WHERE user_id=? ORDER BY tanggal DESC, created_at DESC LIMIT 100').bind(c.get('userId')).all();
+    return c.json({ data: r.results });
+  } catch (e) {
+    if (waliTablesMissing(e)) return err(c, 503, 'WALI_BELUM_SIAP');
+    throw e;
+  }
+});
+
+app.post('/api/wali/catatan', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const siswa = String(b.siswa_nama || '').trim().slice(0, 100);
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const tanggal = String(b.tanggal || '').trim();
+  const kategori = String(b.kategori || 'Akademik').trim().slice(0, 40);
+  const isi = String(b.isi || '').trim().slice(0, 2000);
+  const tindak = String(b.tindak_lanjut || '').trim().slice(0, 2000) || null;
+  if (!siswa || !kelas || !TGL_RE.test(tanggal) || !isi) return err(c, 400, 'VALIDATION_ERROR');
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO catatan_wali(id,user_id,siswa_nama,kelas,tanggal,kategori,isi,tindak_lanjut) VALUES(?,?,?,?,?,?,?,?)',
+    ).bind(id, c.get('userId'), siswa, kelas, tanggal, kategori, isi, tindak).run();
+  } catch (e) {
+    if (waliTablesMissing(e)) return err(c, 503, 'WALI_BELUM_SIAP');
+    throw e;
+  }
+  await audit(c.env.DB, c.get('userId'), 'catatan_wali_tambah', 'catatan_wali', id);
+  return c.json({ success: true, id }, 201);
+});
+
+app.delete('/api/wali/catatan/:id', async (c) => {
+  const id = c.req.param('id');
+  const row: any = await c.env.DB.prepare('SELECT user_id FROM catatan_wali WHERE id=?').bind(id).first().catch(() => null);
+  if (!row) return err(c, 404, 'NOT_FOUND');
+  if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  await c.env.DB.prepare('DELETE FROM catatan_wali WHERE id=?').bind(id).run();
+  return c.json({ success: true });
+});
+
+// --- Kunjungan rumah ---
+app.get('/api/wali/kunjungan', async (c) => {
+  try {
+    const r = await c.env.DB.prepare('SELECT * FROM kunjungan_rumah WHERE user_id=? ORDER BY tanggal DESC, created_at DESC LIMIT 100').bind(c.get('userId')).all();
+    return c.json({ data: r.results });
+  } catch (e) {
+    if (waliTablesMissing(e)) return err(c, 503, 'WALI_BELUM_SIAP');
+    throw e;
+  }
+});
+
+app.post('/api/wali/kunjungan', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const siswa = String(b.siswa_nama || '').trim().slice(0, 100);
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const tanggal = String(b.tanggal || '').trim();
+  const hasil = String(b.hasil || '').trim().slice(0, 2000);
+  const tindak = String(b.tindak_lanjut || '').trim().slice(0, 2000) || null;
+  if (!siswa || !kelas || !TGL_RE.test(tanggal) || !hasil) return err(c, 400, 'VALIDATION_ERROR');
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO kunjungan_rumah(id,user_id,siswa_nama,kelas,tanggal,hasil,tindak_lanjut) VALUES(?,?,?,?,?,?,?)',
+    ).bind(id, c.get('userId'), siswa, kelas, tanggal, hasil, tindak).run();
+  } catch (e) {
+    if (waliTablesMissing(e)) return err(c, 503, 'WALI_BELUM_SIAP');
+    throw e;
+  }
+  await audit(c.env.DB, c.get('userId'), 'kunjungan_tambah', 'kunjungan_rumah', id);
+  return c.json({ success: true, id }, 201);
+});
+
+app.delete('/api/wali/kunjungan/:id', async (c) => {
+  const id = c.req.param('id');
+  const row: any = await c.env.DB.prepare('SELECT user_id FROM kunjungan_rumah WHERE id=?').bind(id).first().catch(() => null);
+  if (!row) return err(c, 404, 'NOT_FOUND');
+  if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  await c.env.DB.prepare('DELETE FROM kunjungan_rumah WHERE id=?').bind(id).run();
+  return c.json({ success: true });
+});
+
+// Rekap wali saya: jumlah kelas perwalian, catatan, kunjungan, per kelas.
+app.get('/api/wali/rekap', async (c) => {
+  try {
+    const w = await c.env.DB.prepare('SELECT COUNT(*) n FROM wali_kelas WHERE user_id=?').bind(c.get('userId')).first();
+    const ct = await c.env.DB.prepare('SELECT COUNT(*) n FROM catatan_wali WHERE user_id=?').bind(c.get('userId')).first();
+    const kj = await c.env.DB.prepare('SELECT COUNT(*) n FROM kunjungan_rumah WHERE user_id=?').bind(c.get('userId')).first();
+    const per = await c.env.DB.prepare(
+      `SELECT w.kelas,
+        (SELECT COUNT(*) FROM catatan_wali c WHERE c.user_id=w.user_id AND c.kelas=w.kelas) AS catatan,
+        (SELECT COUNT(*) FROM kunjungan_rumah k WHERE k.user_id=w.user_id AND k.kelas=w.kelas) AS kunjungan
+       FROM wali_kelas w WHERE w.user_id=? ORDER BY w.kelas ASC`,
+    ).bind(c.get('userId')).all();
+    return c.json({ total_kelas: Number(w?.n || 0), total_catatan: Number(ct?.n || 0), total_kunjungan: Number(kj?.n || 0), per_kelas: per.results });
+  } catch (e) {
+    if (waliTablesMissing(e)) return err(c, 503, 'WALI_BELUM_SIAP');
+    throw e;
+  }
+});
+
+// ---------- Akademik: Siswa, Absen, Nilai, Jurnal ----------
+// Lanjutan dari Teacher Admin Pro, atas permintaan Ahmad 2026-12-09:
+// nilai direkap per siswa per mapel supaya bisa langsung disalin
+// untuk rapor. Tabel siswa, absensi, nilai, jurnal dibuat di migrasi 0011.
+// Kalau migrasi belum dijalankan, endpoint di bawah ini mengembalikan
+// 503 AKADEMIK_BELUM_SIAP, bukan crash.
+
+function akademikTablesMissing(e: any) {
+  return String(e?.message || e).includes('no such table');
+}
+const STATUS_ABSEN = ['H', 'S', 'I', 'A'];
+const JENIS_NILAI = ['Harian', 'PR', 'Tugas', 'Projek', 'Portofolio', 'Sumatif', 'STS', 'SAS'];
+
+// --- Data Siswa (milik guru yang login) ---
+app.get('/api/siswa', async (c) => {
+  try {
+    const kelas = c.req.query('kelas');
+    const r = kelas
+      ? await c.env.DB.prepare('SELECT * FROM siswa WHERE user_id=? AND kelas=? ORDER BY nama ASC').bind(c.get('userId'), kelas).all()
+      : await c.env.DB.prepare('SELECT * FROM siswa WHERE user_id=? ORDER BY kelas ASC, nama ASC LIMIT 500').bind(c.get('userId')).all();
+    return c.json({ data: r.results });
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+});
+
+app.post('/api/siswa', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const nis = String(b.nis || '').trim().slice(0, 30);
+  const nama = String(b.nama || '').trim().slice(0, 100);
+  const jk = b.jk === 'P' ? 'P' : 'L';
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const tahun = String(b.tahun_ajaran || '').trim();
+  if (!nis || !nama || !kelas || !TAHUN_RE.test(tahun)) return err(c, 400, 'VALIDATION_ERROR');
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran) VALUES(?,?,?,?,?,?,?)',
+    ).bind(id, c.get('userId'), nis, nama, jk, kelas, tahun).run();
+  } catch (e: any) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    if (String(e?.message || '').includes('UNIQUE')) return err(c, 409, 'SISWA_SUDAH_ADA');
+    throw e;
+  }
+  return c.json({ success: true, id }, 201);
+});
+
+app.delete('/api/siswa/:id', async (c) => {
+  const id = c.req.param('id');
+  const row: any = await c.env.DB.prepare('SELECT user_id FROM siswa WHERE id=?').bind(id).first().catch(() => null);
+  if (!row) return err(c, 404, 'NOT_FOUND');
+  if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  await c.env.DB.prepare('DELETE FROM absensi WHERE siswa_id=?').bind(id).run().catch(() => {});
+  await c.env.DB.prepare('DELETE FROM nilai WHERE siswa_id=?').bind(id).run().catch(() => {});
+  await c.env.DB.prepare('DELETE FROM siswa WHERE id=?').bind(id).run();
+  return c.json({ success: true });
+});
+
+// --- Absensi ---
+// GET /api/absen?kelas=1A&tanggal=2026-12-09 — daftar siswa kelas itu
+// beserta status hari itu (kalau sudah diabsen).
+app.get('/api/absen', async (c) => {
+  try {
+    const kelas = c.req.query('kelas') || '';
+    const tanggal = c.req.query('tanggal') || '';
+    if (!kelas || !TGL_RE.test(tanggal)) return err(c, 400, 'VALIDATION_ERROR');
+    const s = await c.env.DB.prepare('SELECT id,nis,nama,jk FROM siswa WHERE user_id=? AND kelas=? ORDER BY nama ASC').bind(c.get('userId'), kelas).all();
+    const a = await c.env.DB.prepare('SELECT siswa_id,status FROM absensi WHERE user_id=? AND kelas=? AND tanggal=?').bind(c.get('userId'), kelas, tanggal).all();
+    const map: any = {};
+    (a.results || []).forEach((x: any) => { map[x.siswa_id] = x.status; });
+    return c.json({ data: (s.results || []).map((x: any) => ({ ...x, status: map[x.id] || '' })) });
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+});
+
+// Simpan absen massal; absen hari yang sama ditimpa (satu status per siswa per hari).
+app.post('/api/absen', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const tanggal = String(b.tanggal || '').trim();
+  const items = Array.isArray(b.items) ? b.items : [];
+  if (!kelas || !TGL_RE.test(tanggal) || !items.length) return err(c, 400, 'VALIDATION_ERROR');
+  const bulan = Number(tanggal.substring(5, 7));
+  try {
+    for (const it of items) {
+      const st = String(it.status || '').toUpperCase();
+      if (!STATUS_ABSEN.includes(st)) continue;
+      const s: any = await c.env.DB.prepare('SELECT id,nama FROM siswa WHERE id=? AND user_id=?').bind(String(it.siswa_id || ''), c.get('userId')).first();
+      if (!s) continue;
+      await c.env.DB.prepare(
+        `INSERT INTO absensi(id,user_id,siswa_id,siswa_nama,kelas,tanggal,bulan,status)
+         VALUES(?,?,?,?,?,?,?,?)
+         ON CONFLICT(user_id,siswa_id,tanggal) DO UPDATE SET status=excluded.status`,
+      ).bind(crypto.randomUUID(), c.get('userId'), s.id, s.nama, kelas, tanggal, bulan, st).run();
+    }
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+  return c.json({ success: true, disimpan: items.length });
+});
+
+// Rekap absen per siswa: H/S/I/A, total, persen hadir.
+// ?kelas=1A&bulan=12 (angka 1-12) atau &semester=ganjil|genap.
+app.get('/api/absen/rekap', async (c) => {
+  try {
+    const kelas = c.req.query('kelas') || '';
+    const bulan = c.req.query('bulan') || '';
+    const semester = c.req.query('semester') || '';
+    if (!kelas) return err(c, 400, 'VALIDATION_ERROR');
+    let sql = 'SELECT siswa_id,siswa_nama,status FROM absensi WHERE user_id=? AND kelas=?';
+    const args: any[] = [c.get('userId'), kelas];
+    if (bulan) { sql += ' AND bulan=?'; args.push(Number(bulan)); }
+    else if (semester === 'ganjil') { sql += ' AND bulan BETWEEN 1 AND 6'; }
+    else if (semester === 'genap') { sql += ' AND bulan BETWEEN 7 AND 12'; }
+    const r = await c.env.DB.prepare(sql).bind(...args).all();
+    const sum: any = {};
+    (r.results || []).forEach((a: any) => {
+      if (!sum[a.siswa_id]) sum[a.siswa_id] = { siswa_id: a.siswa_id, nama: a.siswa_nama, H: 0, S: 0, I: 0, A: 0, total: 0 };
+      sum[a.siswa_id][a.status]++; sum[a.siswa_id].total++;
+    });
+    const data = Object.values(sum).map((s: any) => ({ ...s, persen: s.total ? Math.round((s.H / s.total) * 100) : 0 }));
+    return c.json({ data });
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+});
+
+// --- Nilai ---
+// Simpan nilai massal: {kelas, mapel, jenis, items:[{siswa_id, skor}]}.
+app.post('/api/nilai', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const mapel = String(b.mapel || '').trim().slice(0, 60);
+  const jenis = String(b.jenis || '').trim();
+  const tanggal = String(b.tanggal || new Date().toISOString().split('T')[0]).trim();
+  const items = Array.isArray(b.items) ? b.items : [];
+  if (!kelas || !mapel || !JENIS_NILAI.includes(jenis) || !TGL_RE.test(tanggal) || !items.length) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    for (const it of items) {
+      const skor = Number(it.skor);
+      if (!Number.isFinite(skor) || skor < 0 || skor > 100) continue;
+      const s: any = await c.env.DB.prepare('SELECT id,nama FROM siswa WHERE id=? AND user_id=?').bind(String(it.siswa_id || ''), c.get('userId')).first();
+      if (!s) continue;
+      await c.env.DB.prepare(
+        'INSERT INTO nilai(id,user_id,siswa_id,siswa_nama,kelas,mapel,jenis_nilai,skor,tanggal) VALUES(?,?,?,?,?,?,?,?,?)',
+      ).bind(crypto.randomUUID(), c.get('userId'), s.id, s.nama, kelas, mapel, jenis, Math.round(skor), tanggal).run();
+    }
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+  return c.json({ success: true });
+});
+
+// Rekap nilai: rata-rata tiap jenis per siswa per mapel + rata-rata akhir.
+// ?kelas=1A&mapel=Bahasa Indonesia — formatnya sama seperti rekap di
+// Teacher Admin Pro (PR/HRN/TGS/PRJ/PFT/SUM/STS/SAS/AVG) supaya bisa
+// langsung disalin ke rapor.
+app.get('/api/nilai/rekap', async (c) => {
+  try {
+    const kelas = c.req.query('kelas') || '';
+    const mapel = c.req.query('mapel') || '';
+    if (!kelas) return err(c, 400, 'VALIDATION_ERROR');
+    let sql = 'SELECT siswa_id,siswa_nama,mapel,jenis_nilai,skor FROM nilai WHERE user_id=? AND kelas=?';
+    const args: any[] = [c.get('userId'), kelas];
+    if (mapel) { sql += ' AND mapel=?'; args.push(mapel); }
+    const r = await c.env.DB.prepare(sql).bind(...args).all();
+    const sum: any = {};
+    (r.results || []).forEach((n: any) => {
+      const key = `${n.siswa_id}|${n.mapel}`;
+      if (!sum[key]) sum[key] = { siswa_id: n.siswa_id, nama: n.siswa_nama, kelas, mapel: n.mapel, PR: [], Harian: [], Tugas: [], Projek: [], Portofolio: [], Sumatif: [], STS: [], SAS: [] };
+      if (sum[key][n.jenis_nilai]) sum[key][n.jenis_nilai].push(Number(n.skor));
+    });
+    const avg = (arr: number[]) => arr.length ? Math.round(arr.reduce((a, b) => a + b, 0) / arr.length) : 0;
+    const data = Object.values(sum).map((s: any) => {
+      const vals = [avg(s.PR), avg(s.Harian), avg(s.Tugas), avg(s.Projek), avg(s.Portofolio), avg(s.Sumatif), avg(s.STS), avg(s.SAS)];
+      const aktif = vals.filter((v) => v > 0);
+      return { ...s, PR: vals[0], Harian: vals[1], Tugas: vals[2], Projek: vals[3], Portofolio: vals[4], Sumatif: vals[5], STS: vals[6], SAS: vals[7], AVG: aktif.length ? Math.round(aktif.reduce((a, b) => a + b, 0) / aktif.length) : 0 };
+    });
+    return c.json({ data });
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+});
+
+// --- Jurnal Mengajar ---
+app.get('/api/jurnal', async (c) => {
+  try {
+    const kelas = c.req.query('kelas');
+    const r = kelas
+      ? await c.env.DB.prepare('SELECT * FROM jurnal WHERE user_id=? AND kelas=? ORDER BY tanggal DESC, created_at DESC LIMIT 100').bind(c.get('userId'), kelas).all()
+      : await c.env.DB.prepare('SELECT * FROM jurnal WHERE user_id=? ORDER BY tanggal DESC, created_at DESC LIMIT 100').bind(c.get('userId')).all();
+    return c.json({ data: r.results });
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+});
+
+app.post('/api/jurnal', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const tanggal = String(b.tanggal || '').trim();
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const materi = String(b.materi || '').trim().slice(0, 200);
+  const tujuan = String(b.tujuan || '').trim().slice(0, 2000) || null;
+  const kegiatan = String(b.kegiatan || '').trim().slice(0, 4000) || null;
+  const catatan = String(b.catatan || '').trim().slice(0, 4000) || null;
+  if (!TGL_RE.test(tanggal) || !kelas || !materi) return err(c, 400, 'VALIDATION_ERROR');
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO jurnal(id,user_id,tanggal,kelas,materi,tujuan,kegiatan,catatan) VALUES(?,?,?,?,?,?,?,?)',
+    ).bind(id, c.get('userId'), tanggal, kelas, materi, tujuan, kegiatan, catatan).run();
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+  return c.json({ success: true, id }, 201);
+});
+
+app.delete('/api/jurnal/:id', async (c) => {
+  const id = c.req.param('id');
+  const row: any = await c.env.DB.prepare('SELECT user_id FROM jurnal WHERE id=?').bind(id).first().catch(() => null);
+  if (!row) return err(c, 404, 'NOT_FOUND');
+  if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  await c.env.DB.prepare('DELETE FROM jurnal WHERE id=?').bind(id).run();
   return c.json({ success: true });
 });
 
