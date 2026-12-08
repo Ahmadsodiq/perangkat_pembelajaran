@@ -151,6 +151,7 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
       <div className="logo"><b>PK1</b><span>Perangkat<br />Kelas 1</span></div>
       <button className="sideClose" onClick={() => setOpen(false)} aria-label="Tutup menu"><X size={20} /></button>
       <nav>{items.map(([p, I, l]) => <button className={page === p ? 'active' : ''} onClick={() => { setPage(p); setOpen(false); }} key={p}><I size={21} /><span>{l}</span></button>)}</nav>
+      <div className="sideUser"><span className="sideAvatar">{(me.nama || 'G').slice(0, 1)}</span><span>{me.nama || 'Guru'}</span></div>
       <button className="logout" onClick={logout}><LogOut size={19} />Keluar</button>
     </aside>
   </>;
