@@ -25,7 +25,7 @@ type Env = {
   ASSETS: Fetcher;
 };
 
-type Variables = { userId: string; jti: string; exp: number };
+type Variables = { userId: string; jti: string; exp: number; role: string };
 
 const app = new Hono<{ Bindings: Env; Variables: Variables }>();
 
@@ -145,9 +145,38 @@ async function auth(c: any, next: any) {
       .bind(p.jti)
       .first();
     if (revoked) return err(c, 401, 'TOKEN_REVOKED');
+    // Token yang dibuat sebelum password diubah (reset oleh admin)
+    // langsung tidak berlaku. Kolom password_changed_at ditambah
+    // di migrasi 0009; akun lama nilainya 0 sehingga tetap lolos.
+    // Kalau migrasi 0009 belum dijalankan, query ini gagal dan
+    // kita fallback ke role di token supaya login tidak ikut rusak.
+    let me: any = null;
+    try {
+      me = await c.env.DB.prepare(
+        'SELECT role, password_changed_at FROM users WHERE id=?',
+      )
+        .bind(p.sub)
+        .first();
+    } catch {
+      me = null;
+    }
+    if (me) {
+      if (p.iat < Number(me.password_changed_at || 0)) {
+        return err(c, 401, 'TOKEN_REVOKED');
+      }
+      c.set('role', me.role);
+    } else {
+      // Fallback: user pasti ada (token valid), role dari token.
+      const u2: any = await c.env.DB.prepare('SELECT role FROM users WHERE id=?')
+        .bind(p.sub)
+        .first();
+      if (!u2) return err(c, 401, 'UNAUTHORIZED');
+      c.set('role', u2.role);
+    }
     c.set('userId', p.sub);
     c.set('jti', p.jti);
     c.set('exp', p.exp);
+    c.set('role', me.role);
     await next();
   } catch {
     return err(c, 401, 'UNAUTHORIZED');
@@ -252,7 +281,15 @@ app.post('/api/auth/logout', auth, async (c) => {
   return c.json({ success: true });
 });
 
+// ---------- Super Admin ----------
+async function adminOnly(c: any, next: any) {
+  // auth() sudah mengisi c.get('role') dari database.
+  if (c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  await next();
+}
+
 // ---------- Rute yang butuh login ----------
+app.use('/api/admin*', auth, adminOnly);
 app.use('/api/profile', auth);
 app.use('/api/dashboard', auth);
 app.use('/api/perangkat*', auth);
@@ -298,6 +335,149 @@ app.patch('/api/profile', async (c) => {
     .bind(c.get('userId'))
     .first();
   return c.json({ success: true, user });
+});
+
+// ---------- Admin: kelola pengguna ----------
+// Semua endpoint di bawah ini hanya bisa diakses akun role='admin'.
+// Akun admin pertama dibuat dengan cara promosi di D1 Console:
+//   UPDATE users SET role='admin' WHERE email='email-admin';
+// (lihat CARA_PASANG.md bagian Super Admin)
+
+// Daftar semua pengguna + jumlah perangkatnya.
+app.get('/api/admin/users', async (c) => {
+  const r = await c.env.DB.prepare(
+    `SELECT u.id,u.nama,u.email,u.sekolah,u.role,u.created_at,
+      (SELECT COUNT(*) FROM perangkat p WHERE p.user_id=u.id) AS total_perangkat
+     FROM users u ORDER BY u.created_at DESC`,
+  ).all();
+  return c.json({ data: r.results });
+});
+
+// Buat akun baru (guru atau admin) langsung dari panel admin.
+app.post('/api/admin/users', async (c) => {
+  let b: any;
+  try {
+    b = await c.req.json();
+  } catch {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const email = String(b.email || '').trim().toLowerCase();
+  const nama = String(b.nama || '').trim();
+  const pw = String(b.password || '');
+  const sekolah = String(b.sekolah || '').trim() || null;
+  const role = b.role === 'admin' ? 'admin' : 'guru';
+  if (
+    nama.length < 3 || nama.length > 100 ||
+    pw.length < 8 || pw.length > 128 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)
+  ) {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const exists = await c.env.DB.prepare('SELECT id FROM users WHERE email=?')
+    .bind(email)
+    .first();
+  if (exists) return err(c, 409, 'EMAIL_EXISTS');
+  const id = crypto.randomUUID();
+  const p = await hashPassword(pw);
+  await c.env.DB.prepare(
+    'INSERT INTO users(id,nama,email,password_hash,password_salt,sekolah,role) VALUES(?,?,?,?,?,?,?)',
+  )
+    .bind(id, nama, email, p.hash, p.salt, sekolah, role)
+    .run();
+  await audit(c.env.DB, c.get('userId'), 'admin_buat_user', 'user', id);
+  return c.json(
+    { success: true, user: { id, nama, email, sekolah, role } },
+    201,
+  );
+});
+
+// Reset password seorang guru. Token lama pengguna itu langsung
+// tidak berlaku (password_changed_at diperbarui).
+app.post('/api/admin/users/:id/reset-password', async (c) => {
+  let b: any;
+  try {
+    b = await c.req.json();
+  } catch {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const pw = String(b.password || '');
+  if (pw.length < 8 || pw.length > 128) return err(c, 400, 'VALIDATION_ERROR');
+  const id = c.req.param('id');
+  const target: any = await c.env.DB.prepare('SELECT id, role FROM users WHERE id=?')
+    .bind(id)
+    .first();
+  if (!target) return err(c, 404, 'NOT_FOUND');
+  const p = await hashPassword(pw);
+  const now = Math.floor(Date.now() / 1000);
+  try {
+    await c.env.DB.prepare(
+      "UPDATE users SET password_hash=?,password_salt=?,password_changed_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+    )
+      .bind(p.hash, p.salt, now, id)
+      .run();
+  } catch {
+    // Migrasi 0009 belum dijalankan: update tanpa kolom baru.
+    await c.env.DB.prepare(
+      "UPDATE users SET password_hash=?,password_salt=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+    )
+      .bind(p.hash, p.salt, id)
+      .run();
+  }
+  await audit(c.env.DB, c.get('userId'), 'admin_reset_password', 'user', id);
+  return c.json({ success: true });
+});
+
+// Ubah peran guru <-> admin. Admin tidak bisa menurunkan dirinya
+// sendiri, dan admin terakhir tidak bisa diturunkan.
+app.patch('/api/admin/users/:id/role', async (c) => {
+  let b: any;
+  try {
+    b = await c.req.json();
+  } catch {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const role = b.role === 'admin' ? 'admin' : 'guru';
+  const id = c.req.param('id');
+  if (id === c.get('userId') && role !== 'admin') {
+    return err(c, 400, 'CANNOT_DEMOTE_SELF');
+  }
+  const target: any = await c.env.DB.prepare('SELECT id, role FROM users WHERE id=?')
+    .bind(id)
+    .first();
+  if (!target) return err(c, 404, 'NOT_FOUND');
+  if (target.role === 'admin' && role === 'guru') {
+    const n: any = await c.env.DB.prepare(
+      "SELECT COUNT(*) n FROM users WHERE role='admin'",
+    ).first();
+    if (Number(n?.n || 0) <= 1) return err(c, 400, 'LAST_ADMIN');
+  }
+  await c.env.DB.prepare(
+    "UPDATE users SET role=?,updated_at=CURRENT_TIMESTAMP WHERE id=?",
+  )
+    .bind(role, id)
+    .run();
+  await audit(c.env.DB, c.get('userId'), 'admin_ubah_role', 'user', id);
+  return c.json({ success: true, role });
+});
+
+// Hapus pengguna beserta perangkatnya (CASCADE di database).
+// Admin tidak bisa menghapus dirinya sendiri.
+app.delete('/api/admin/users/:id', async (c) => {
+  const id = c.req.param('id');
+  if (id === c.get('userId')) return err(c, 400, 'CANNOT_DELETE_SELF');
+  const target: any = await c.env.DB.prepare('SELECT id, role FROM users WHERE id=?')
+    .bind(id)
+    .first();
+  if (!target) return err(c, 404, 'NOT_FOUND');
+  if (target.role === 'admin') {
+    const n: any = await c.env.DB.prepare(
+      "SELECT COUNT(*) n FROM users WHERE role='admin'",
+    ).first();
+    if (Number(n?.n || 0) <= 1) return err(c, 400, 'LAST_ADMIN');
+  }
+  await c.env.DB.prepare('DELETE FROM users WHERE id=?').bind(id).run();
+  await audit(c.env.DB, c.get('userId'), 'admin_hapus_user', 'user', id);
+  return c.json({ success: true });
 });
 
 // ---------- Dashboard ----------
