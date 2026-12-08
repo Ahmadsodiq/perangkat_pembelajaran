@@ -3,7 +3,8 @@ import { createRoot } from 'react-dom/client';
 import {
   Home, PlusCircle, FolderOpen, UserRound, BookOpen, LogOut, Sparkles,
   ChevronRight, ArrowLeft, Save, Trash2, Printer, Copy, Check, X,
-  FileText, Search, Eye, Pencil, Clock, ShieldCheck, KeyRound, UserPlus,
+  FileText, Search, Eye, Pencil, Clock, ShieldCheck, KeyRound, UserPlus, Heart,
+  Users, CheckCircle, Award,
 } from 'lucide-react';
 import './styles.css';
 
@@ -130,6 +131,11 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
     ['dashboard', Home, 'Beranda'],
     ['generator', PlusCircle, 'Buat'],
     ['documents', FolderOpen, 'Dokumen'],
+    ['wali', Heart, 'Wali Kelas'],
+    ['siswa', Users, 'Data Siswa'],
+    ['absen', CheckCircle, 'Absensi'],
+    ['nilai', Award, 'Nilai'],
+    ['jurnal', BookOpen, 'Jurnal'],
     ['profile', UserRound, 'Profil'],
     ...(me.role === 'admin' ? [['admin', ShieldCheck, 'Admin'] as [string, any, string][]] : []),
   ];
@@ -148,9 +154,11 @@ function Dashboard({ go, openDoc }: { go: (p: string) => void; openDoc: (d: Any)
   const [d, setD] = useState<Any | null>(null);
   const [q, setQ] = useState<Any>(null);
   const user = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
+  const [w, setW] = useState<Any>(null);
   useEffect(() => {
     api('/api/dashboard').then(setD).catch(() => {});
     api('/api/ai/quota').then(setQ).catch(() => {});
+    api('/api/wali/rekap').then(setW).catch(() => {});
   }, []);
   const pct = q ? Math.min(100, Math.round((q.user.requests_today / q.user.request_limit) * 100)) : 0;
 
@@ -170,6 +178,7 @@ function Dashboard({ go, openDoc }: { go: (p: string) => void; openDoc: (d: Any)
         <Neo><span className="statIcon violet"><FolderOpen /></span><b>{d ? d.total_perangkat : '–'}</b><small>Total perangkat</small></Neo>
         <Neo><span className="statIcon orange"><BookOpen /></span><b>6</b><small>Wulangan Wasis Basa</small></Neo>
         <Neo><span className="statIcon cyan"><Sparkles /></span><b>{q?.user?.requests_today ?? '–'}</b><small>Generate hari ini</small></Neo>
+        <Neo className="clickable" onClick={() => go('wali')}><span className="statIcon rose"><Heart /></span><b>{w ? w.total_kelas : '–'}</b><small>Kelas perwalian • {w ? `${w.total_catatan} catatan` : 'Wali Kelas'}</small></Neo>
       </div>
 
       <div className="grid2">
@@ -424,7 +433,7 @@ function Profile() {
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr('');
     try {
-      const j = await api('/api/profile', { method: 'PATCH', body: JSON.stringify({ nama: p.nama, sekolah: p.sekolah }) });
+      const j = await api('/api/profile', { method: 'PATCH', body: JSON.stringify({ nama: p.nama, sekolah: p.sekolah, nip: p.nip, mapel: p.mapel, jabatan: p.jabatan, telepon: p.telepon }) });
       setP(j.user); localStorage.setItem('pk1_user', JSON.stringify(j.user));
       setToast('Profil tersimpan.'); setTimeout(() => setToast(''), 2500);
     } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
@@ -440,6 +449,10 @@ function Profile() {
           <div className="bigAvatar">{p.nama?.[0]}</div>
           <label>Nama lengkap<input value={p.nama || ''} onChange={(e) => setP({ ...p, nama: e.target.value })} /></label>
           <label>Sekolah<input value={p.sekolah || ''} onChange={(e) => setP({ ...p, sekolah: e.target.value })} /></label>
+          <label>NIP<input value={p.nip || ''} onChange={(e) => setP({ ...p, nip: e.target.value })} placeholder="Nomor Induk Pegawai" /></label>
+          <label>Mata Pelajaran<input value={p.mapel || ''} onChange={(e) => setP({ ...p, mapel: e.target.value })} placeholder="Contoh: Bahasa Indonesia" /></label>
+          <label>Jabatan<select value={p.jabatan || 'Guru Mapel'} onChange={(e) => setP({ ...p, jabatan: e.target.value })}><option>Guru Mapel</option><option>Wali Kelas</option><option>Guru BK</option><option>Kepala Sekolah</option><option>Wakil Kepala</option><option>Staff TU</option></select></label>
+          <label>No. Telepon / WA<input value={p.telepon || ''} onChange={(e) => setP({ ...p, telepon: e.target.value })} placeholder="08xxxxxxxxxx" /></label>
           <p className="muted">{p.email}</p>
           <span className="pill">{p.role}</span>
           {err && <div className="error">{err}</div>}
@@ -457,7 +470,7 @@ function AdminUsers() {
   const [err, setErr] = useState('');
   const [toast, setToast] = useState('');
   const [showForm, setShowForm] = useState(false);
-  const [f, setF] = useState({ nama: '', sekolah: '', email: '', password: '', role: 'guru' });
+  const [f, setF] = useState({ nama: '', sekolah: '', email: '', password: '', role: 'guru', nip: '', mapel: '', jabatan: 'Guru Mapel', telepon: '' });
   const me: Any = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
 
   function load() {
@@ -472,7 +485,7 @@ function AdminUsers() {
     e.preventDefault(); setErr('');
     try {
       await api('/api/admin/users', { method: 'POST', body: JSON.stringify(f) });
-      setF({ nama: '', sekolah: '', email: '', password: '', role: 'guru' });
+      setF({ nama: '', sekolah: '', email: '', password: '', role: 'guru', nip: '', mapel: '', jabatan: 'Guru Mapel', telepon: '' });
       setShowForm(false); load(); say('Akun baru dibuat.');
     } catch (e: any) { setErr(e.message === 'EMAIL_EXISTS' ? 'Email ini sudah terdaftar.' : e.message); }
   }
@@ -511,6 +524,10 @@ function AdminUsers() {
           <label>Sekolah<input value={f.sekolah} onChange={(e) => setF({ ...f, sekolah: e.target.value })} /></label>
           <label>Email<input required type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
           <label>Password awal<input required type="password" minLength={8} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder="Minimal 8 karakter" /></label>
+          <label>NIP<input value={f.nip} onChange={(e) => setF({ ...f, nip: e.target.value })} /></label>
+          <label>Mata Pelajaran<input value={f.mapel} onChange={(e) => setF({ ...f, mapel: e.target.value })} /></label>
+          <label>Jabatan<select value={f.jabatan} onChange={(e) => setF({ ...f, jabatan: e.target.value })}><option>Guru Mapel</option><option>Wali Kelas</option><option>Guru BK</option><option>Kepala Sekolah</option><option>Wakil Kepala</option><option>Staff TU</option></select></label>
+          <label>No. Telepon / WA<input value={f.telepon} onChange={(e) => setF({ ...f, telepon: e.target.value })} /></label>
           <label>Peran<select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}><option value="guru">Guru</option><option value="admin">Admin</option></select></label>
           <button className="primary">Buat Akun</button>
         </form>
@@ -526,6 +543,7 @@ function AdminUsers() {
               <b>{u.nama} {u.id === me.id && <span className="pill">Anda</span>}</b>
               <span>{u.email}</span>
               <small>{u.sekolah || 'Sekolah belum diisi'} • {u.total_perangkat || 0} perangkat • sejak {fmtDate(u.created_at)}</small>
+              {(u.nip || u.mapel || u.jabatan) && <small>{[u.jabatan, u.mapel, u.nip ? `NIP ${u.nip}` : '', u.telepon].filter(Boolean).join(' • ')}</small>}
             </div>
             <div className="adminActions">
               <span className={u.role === 'admin' ? 'pill adminPill' : 'pill'}>{u.role === 'admin' ? 'Admin' : 'Guru'}</span>
@@ -538,6 +556,430 @@ function AdminUsers() {
       </div>
       {users && !filtered.length && <Neo><p className="muted">Tidak ada pengguna yang cocok.</p></Neo>}
     </section>
+  );
+}
+
+// ---------- Wali Kelas (fitur dari Teacher Admin Pro) ----------
+// Diambil: penugasan wali, catatan wali/bimbingan, kunjungan rumah, rekap & cetak.
+// Tidak diambil: absensi, nilai, jurnal — aplikasi ini tidak punya data siswa/nilai.
+function WaliKelas() {
+  const [tab, setTab] = useState<'ringkasan' | 'catatan' | 'kunjungan'>('ringkasan');
+  const [wali, setWali] = useState<Any[]>([]);
+  const [catatan, setCatatan] = useState<Any[]>([]);
+  const [kunjungan, setKunjungan] = useState<Any[]>([]);
+  const [rekap, setRekap] = useState<Any | null>(null);
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  const [notReady, setNotReady] = useState(false);
+  const [fWali, setFWali] = useState({ kelas: '', tahun_ajaran: '2025/2026' });
+  const [fCat, setFCat] = useState({ siswa_nama: '', kelas: '', tanggal: new Date().toISOString().split('T')[0], kategori: 'Akademik', isi: '', tindak_lanjut: '' });
+  const [fKun, setFKun] = useState({ siswa_nama: '', kelas: '', tanggal: new Date().toISOString().split('T')[0], hasil: '', tindak_lanjut: '' });
+  const me: Any = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
+
+  function load() {
+    api('/api/wali').then((j) => setWali(j.data || [])).catch((e: any) => { if (e.message === 'WALI_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+    api('/api/wali/catatan').then((j) => setCatatan(j.data || [])).catch(() => {});
+    api('/api/wali/kunjungan').then((j) => setKunjungan(j.data || [])).catch(() => {});
+    api('/api/wali/rekap').then(setRekap).catch(() => {});
+  }
+  useEffect(load, []);
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+
+  async function tambahWali(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    try { await api('/api/wali', { method: 'POST', body: JSON.stringify(fWali) }); setFWali({ kelas: '', tahun_ajaran: fWali.tahun_ajaran }); load(); say('Penugasan wali ditambahkan.'); }
+    catch (e: any) { setErr(e.message === 'WALI_SUDAH_ADA' ? 'Kelas ini sudah menjadi perwalian Anda di tahun ajaran itu.' : e.message); }
+  }
+  async function tambahCatatan(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    try { await api('/api/wali/catatan', { method: 'POST', body: JSON.stringify(fCat) }); setFCat({ ...fCat, siswa_nama: '', isi: '', tindak_lanjut: '' }); load(); say('Catatan wali tersimpan.'); }
+    catch (e: any) { setErr(e.message); }
+  }
+  async function tambahKunjungan(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    try { await api('/api/wali/kunjungan', { method: 'POST', body: JSON.stringify(fKun) }); setFKun({ ...fKun, siswa_nama: '', hasil: '', tindak_lanjut: '' }); load(); say('Kunjungan rumah tersimpan.'); }
+    catch (e: any) { setErr(e.message); }
+  }
+  async function hapus(url: string) {
+    if (!confirm('Hapus data ini? Tindakan ini tidak bisa dibatalkan.')) return;
+    try { await api(url, { method: 'DELETE' }); load(); } catch (e: any) { setErr(e.message); }
+  }
+
+  function cetakLaporan() {
+    const win = window.open('', '_blank');
+    if (!win) return;
+    const rows = (rekap?.per_kelas || []).map((r: Any) => `<tr><td>${r.kelas}</td><td style="text-align:center">${r.catatan}</td><td style="text-align:center">${r.kunjungan}</td></tr>`).join('');
+    win.document.write(`<html><head><title>Laporan Wali Kelas</title><style>body{font-family:sans-serif;padding:40px;color:#333;line-height:1.4}.header{border-bottom:3px solid #000;padding-bottom:15px;margin-bottom:20px}.school-name{font-size:22px;font-weight:900;margin:0;text-transform:uppercase}h1{text-align:center;font-size:16px;text-transform:uppercase;margin:25px 0}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #000;padding:10px;font-size:12px;text-align:left}th{background:#f0f0f0;text-transform:uppercase}.footer{margin-top:60px;display:flex;justify-content:space-between;font-size:12px}.sign-box{text-align:center;width:220px}.sign-space{height:80px}</style></head><body><div class="header"><h2 class="school-name">${me.sekolah || 'Sekolah'}</h2><p>Laporan Wali Kelas — ${me.nama || ''}</p></div><h1>Rekap Wali Kelas</h1><table><thead><tr><th>Kelas Perwalian</th><th>Catatan Wali</th><th>Kunjungan Rumah</th></tr></thead><tbody>${rows || '<tr><td colspan="3">Belum ada kelas perwalian.</td></tr>'}</tbody></table><p>Total catatan: ${rekap?.total_catatan ?? 0} • Total kunjungan: ${rekap?.total_kunjungan ?? 0}</p><div class="footer"><div class="sign-box">Mengetahui,<br>Kepala Sekolah<br><div class="sign-space"></div><strong>___________________</strong></div><div class="sign-box">Dicetak pada ${new Date().toLocaleDateString('id-ID')},<br>Wali Kelas<br><div class="sign-space"></div><strong>${me.nama || ''}</strong><br>NIP: ${me.nip || '-'}</div></div><script>window.print();<\/script></body></html>`);
+    win.document.close();
+  }
+
+  if (notReady) return (<section><header className="top"><div><span className="eyebrow">WALI KELAS</span><h1>Wali Kelas</h1></div></header><Neo><p className="muted">Fitur Wali Kelas belum siap: migrasi <b>0010_guru_wali.sql</b> belum dijalankan di D1. Jalankan migrasi, lalu buka lagi halaman ini.</p></Neo></section>);
+
+  return (
+    <section>
+      <Toast msg={toast} />
+      <header className="top"><div><span className="eyebrow">WALI KELAS</span><h1>Wali Kelas</h1><p className="muted">Penugasan wali, catatan bimbingan, dan kunjungan rumah — dari Teacher Admin Pro.</p></div>
+        <button className="primary compact" onClick={cetakLaporan}><Printer size={17} /> Cetak Laporan</button>
+      </header>
+      {err && <div className="error">{err}</div>}
+      <div className="waliTabs">
+        <button className={tab === 'ringkasan' ? 'active' : ''} onClick={() => setTab('ringkasan')}>Ringkasan</button>
+        <button className={tab === 'catatan' ? 'active' : ''} onClick={() => setTab('catatan')}>Catatan Wali</button>
+        <button className={tab === 'kunjungan' ? 'active' : ''} onClick={() => setTab('kunjungan')}>Kunjungan Rumah</button>
+      </div>
+
+      {tab === 'ringkasan' && <>
+        <div className="stats">
+          <Neo><span className="statIcon violet"><ShieldCheck /></span><b>{rekap?.total_kelas ?? wali.length}</b><small>Kelas perwalian</small></Neo>
+          <Neo><span className="statIcon orange"><Heart /></span><b>{rekap?.total_catatan ?? catatan.length}</b><small>Catatan wali</small></Neo>
+          <Neo><span className="statIcon cyan"><Home /></span><b>{rekap?.total_kunjungan ?? kunjungan.length}</b><small>Kunjungan rumah</small></Neo>
+        </div>
+        <Neo className="formCard">
+          <h2>Tambah kelas perwalian</h2>
+          <form onSubmit={tambahWali}>
+            <label>Kelas<input required value={fWali.kelas} onChange={(e) => setFWali({ ...fWali, kelas: e.target.value })} placeholder="Contoh: 1A" /></label>
+            <label>Tahun ajaran<input required value={fWali.tahun_ajaran} onChange={(e) => setFWali({ ...fWali, tahun_ajaran: e.target.value })} placeholder="2025/2026" /></label>
+            <button className="primary">Tambah Perwalian</button>
+          </form>
+        </Neo>
+        <div className="adminList">
+          {wali.map((w) => (
+            <Neo key={w.id} className="adminRow">
+              <div className="adminInfo"><b>Kelas {w.kelas}</b><span>Tahun ajaran {w.tahun_ajaran}</span><small>{(rekap?.per_kelas || []).find((r: Any) => r.kelas === w.kelas)?.catatan ?? 0} catatan • {(rekap?.per_kelas || []).find((r: Any) => r.kelas === w.kelas)?.kunjungan ?? 0} kunjungan</small></div>
+              <div className="adminActions"><button className="dangerBtn" onClick={() => hapus(`/api/wali/${w.id}`)}><Trash2 size={16} /> Cabut</button></div>
+            </Neo>
+          ))}
+          {!wali.length && <Neo><p className="muted">Belum ada kelas perwalian. Tambahkan kelas yang Bapak/Ibu ampu sebagai wali.</p></Neo>}
+        </div>
+      </>}
+
+      {tab === 'catatan' && <>
+        <Neo className="formCard">
+          <h2>Catat bimbingan / kejadian</h2>
+          <form onSubmit={tambahCatatan}>
+            <label>Nama siswa<input required value={fCat.siswa_nama} onChange={(e) => setFCat({ ...fCat, siswa_nama: e.target.value })} placeholder="Nama siswa" /></label>
+            <label>Kelas<input required value={fCat.kelas} onChange={(e) => setFCat({ ...fCat, kelas: e.target.value })} placeholder="Contoh: 1A" /></label>
+            <label>Tanggal<input required type="date" value={fCat.tanggal} onChange={(e) => setFCat({ ...fCat, tanggal: e.target.value })} /></label>
+            <label>Kategori<select value={fCat.kategori} onChange={(e) => setFCat({ ...fCat, kategori: e.target.value })}><option>Akademik</option><option>Karakter</option><option>Disiplin</option><option>Kesehatan</option><option>Lainnya</option></select></label>
+            <label>Catatan / masalah<textarea className="form-input-premium" required value={fCat.isi} onChange={(e) => setFCat({ ...fCat, isi: e.target.value })} placeholder="Hasil konseling / masalah yang dicatat" /></label>
+            <label>Tindak lanjut<textarea className="form-input-premium" value={fCat.tindak_lanjut} onChange={(e) => setFCat({ ...fCat, tindak_lanjut: e.target.value })} placeholder="Solusi / tindak lanjut" /></label>
+            <button className="primary">Simpan Catatan</button>
+          </form>
+        </Neo>
+        <div className="adminList">
+          {catatan.map((c) => (
+            <Neo key={c.id} className="adminRow">
+              <div className="adminInfo"><b>{c.siswa_nama} <span className="pill">{c.kategori}</span></b><span>{c.kelas} • {c.tanggal}</span><small>{c.isi}</small>{c.tindak_lanjut && <small><b>Tindak lanjut:</b> {c.tindak_lanjut}</small>}</div>
+              <div className="adminActions"><button className="dangerBtn" onClick={() => hapus(`/api/wali/catatan/${c.id}`)}><Trash2 size={16} /> Hapus</button></div>
+            </Neo>
+          ))}
+          {!catatan.length && <Neo><p className="muted">Belum ada catatan wali.</p></Neo>}
+        </div>
+      </>}
+
+      {tab === 'kunjungan' && <>
+        <Neo className="formCard">
+          <h2>Catat kunjungan rumah</h2>
+          <form onSubmit={tambahKunjungan}>
+            <label>Nama siswa<input required value={fKun.siswa_nama} onChange={(e) => setFKun({ ...fKun, siswa_nama: e.target.value })} placeholder="Nama siswa" /></label>
+            <label>Kelas<input required value={fKun.kelas} onChange={(e) => setFKun({ ...fKun, kelas: e.target.value })} placeholder="Contoh: 1A" /></label>
+            <label>Tanggal<input required type="date" value={fKun.tanggal} onChange={(e) => setFKun({ ...fKun, tanggal: e.target.value })} /></label>
+            <label>Hasil kunjungan<textarea className="form-input-premium" required value={fKun.hasil} onChange={(e) => setFKun({ ...fKun, hasil: e.target.value })} placeholder="Hasil kunjungan ke rumah siswa" /></label>
+            <label>Tindak lanjut<textarea className="form-input-premium" value={fKun.tindak_lanjut} onChange={(e) => setFKun({ ...fKun, tindak_lanjut: e.target.value })} placeholder="Solusi / tindak lanjut" /></label>
+            <button className="primary">Simpan Kunjungan</button>
+          </form>
+        </Neo>
+        <div className="adminList">
+          {kunjungan.map((k) => (
+            <Neo key={k.id} className="adminRow">
+              <div className="adminInfo"><b>{k.siswa_nama}</b><span>{k.kelas} • {k.tanggal}</span><small>{k.hasil}</small>{k.tindak_lanjut && <small><b>Tindak lanjut:</b> {k.tindak_lanjut}</small>}</div>
+              <div className="adminActions"><button className="dangerBtn" onClick={() => hapus(`/api/wali/kunjungan/${k.id}`)}><Trash2 size={16} /> Hapus</button></div>
+            </Neo>
+          ))}
+          {!kunjungan.length && <Neo><p className="muted">Belum ada kunjungan rumah.</p></Neo>}
+        </div>
+      </>}
+    </section>
+  );
+}
+
+// ---------- Akademik: Siswa, Absen, Nilai, Jurnal (dari Teacher Admin Pro) ----------
+function AkademikShell({ title, sub, children, err, toast }: { title: string; sub: string; children: React.ReactNode; err: string; toast: string }) {
+  return (
+    <section>
+      <Toast msg={toast} />
+      <header className="top"><div><span className="eyebrow">AKADEMIK</span><h1>{title}</h1><p className="muted">{sub}</p></div></header>
+      {err && <div className="error">{err}</div>}
+      {children}
+    </section>
+  );
+}
+function AkademikNotReady() {
+  return <Neo><p className="muted">Fitur ini belum siap: migrasi <b>0011_akademik.sql</b> belum dijalankan di D1. Jalankan migrasi, lalu buka lagi halaman ini.</p></Neo>;
+}
+
+function SiswaPage() {
+  const [list, setList] = useState<Any[]>([]);
+  const [kelas, setKelas] = useState('');
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  const [notReady, setNotReady] = useState(false);
+  const [f, setF] = useState({ nis: '', nama: '', jk: 'L', kelas: '', tahun_ajaran: '2025/2026' });
+  function load(k = kelas) {
+    api('/api/siswa' + (k ? `?kelas=${encodeURIComponent(k)}` : '')).then((j) => setList(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+  }
+  useEffect(() => { load(''); }, []);
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+  const daftarKelas = [...new Set(list.map((s) => s.kelas))];
+  async function tambah(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    try { await api('/api/siswa', { method: 'POST', body: JSON.stringify(f) }); setF({ ...f, nis: '', nama: '' }); load(); say('Siswa ditambahkan.'); }
+    catch (e: any) { setErr(e.message === 'SISWA_SUDAH_ADA' ? 'NIS ini sudah terdaftar di tahun ajaran itu.' : e.message); }
+  }
+  async function hapus(s: Any) {
+    if (!confirm(`Hapus ${s.nama}? Absensi dan nilainya ikut terhapus.`)) return;
+    try { await api(`/api/siswa/${s.id}`, { method: 'DELETE' }); load(); } catch (e: any) { setErr(e.message); }
+  }
+  return (
+    <AkademikShell title="Data Siswa" sub="Daftar siswa Bapak/Ibu — dipakai untuk absensi dan nilai." err={err} toast={toast}>
+      {notReady ? <AkademikNotReady /> : <>
+        <Neo className="formCard">
+          <h2>Tambah siswa</h2>
+          <form onSubmit={tambah}>
+            <label>NIS<input required value={f.nis} onChange={(e) => setF({ ...f, nis: e.target.value })} /></label>
+            <label>Nama lengkap<input required value={f.nama} onChange={(e) => setF({ ...f, nama: e.target.value })} /></label>
+            <label>Jenis kelamin<select value={f.jk} onChange={(e) => setF({ ...f, jk: e.target.value })}><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></label>
+            <label>Kelas<input required value={f.kelas} onChange={(e) => setF({ ...f, kelas: e.target.value })} placeholder="Contoh: 1A" /></label>
+            <label>Tahun ajaran<input required value={f.tahun_ajaran} onChange={(e) => setF({ ...f, tahun_ajaran: e.target.value })} /></label>
+            <button className="primary">Tambah Siswa</button>
+          </form>
+        </Neo>
+        <div className="searchBar"><Search size={18} /><select value={kelas} onChange={(e) => { setKelas(e.target.value); load(e.target.value); }} className="form-input-premium" style={{ border: 'none', background: 'transparent' }}><option value="">Semua kelas</option>{daftarKelas.map((k) => <option key={k} value={k}>{k}</option>)}</select></div>
+        <div className="adminList">
+          {list.map((s) => (
+            <Neo key={s.id} className="adminRow">
+              <div className="adminInfo"><b>{s.nama}</b><span>NIS {s.nis} • {s.jk === 'P' ? 'Perempuan' : 'Laki-laki'}</span><small>Kelas {s.kelas} • {s.tahun_ajaran}</small></div>
+              <div className="adminActions"><button className="dangerBtn" onClick={() => hapus(s)}><Trash2 size={16} /> Hapus</button></div>
+            </Neo>
+          ))}
+          {!list.length && <Neo><p className="muted">Belum ada data siswa. Tambahkan siswa dulu sebelum mengisi absen atau nilai.</p></Neo>}
+        </div>
+      </>}
+    </AkademikShell>
+  );
+}
+
+function AbsenPage() {
+  const [tab, setTab] = useState<'input' | 'rekap'>('input');
+  const [kelas, setKelas] = useState('');
+  const [tanggal, setTanggal] = useState(new Date().toISOString().split('T')[0]);
+  const [rows, setRows] = useState<Any[]>([]);
+  const [rekap, setRekap] = useState<Any[]>([]);
+  const [bulan, setBulan] = useState('');
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  const [notReady, setNotReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+  function loadInput() {
+    if (!kelas) return;
+    api(`/api/absen?kelas=${encodeURIComponent(kelas)}&tanggal=${tanggal}`).then((j) => setRows(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+  }
+  function loadRekap() {
+    if (!kelas) return;
+    api(`/api/absen/rekap?kelas=${encodeURIComponent(kelas)}${bulan ? `&bulan=${bulan}` : ''}`).then((j) => setRekap(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+  }
+  async function simpan() {
+    setBusy(true); setErr('');
+    try { await api('/api/absen', { method: 'POST', body: JSON.stringify({ kelas, tanggal, items: rows.map((r) => ({ siswa_id: r.id, status: r.status || 'H' })) }) }); say('Absensi tersimpan.'); }
+    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  }
+  return (
+    <AkademikShell title="Absensi" sub="Absen harian per kelas: Hadir, Sakit, Izin, Alpa." err={err} toast={toast}>
+      {notReady ? <AkademikNotReady /> : <>
+        <div className="waliTabs">
+          <button className={tab === 'input' ? 'active' : ''} onClick={() => setTab('input')}>Input Absen</button>
+          <button className={tab === 'rekap' ? 'active' : ''} onClick={() => { setTab('rekap'); loadRekap(); }}>Rekap &amp; Cetak</button>
+        </div>
+        {tab === 'input' && <>
+          <Neo className="formCard">
+            <div className="grid2">
+              <label>Kelas<input value={kelas} onChange={(e) => setKelas(e.target.value)} placeholder="Contoh: 1A" /></label>
+              <label>Tanggal<input type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)} /></label>
+            </div>
+            <button className="primary" onClick={loadInput} disabled={!kelas}>Tampilkan Siswa</button>
+          </Neo>
+          {rows.length > 0 && <>
+            <div className="adminList">
+              {rows.map((r) => (
+                <Neo key={r.id} className="adminRow">
+                  <div className="adminInfo"><b>{r.nama}</b><span>NIS {r.nis}</span></div>
+                  <div className="absRadios">{(['H', 'S', 'I', 'A'] as const).map((s) => (
+                    <label key={s} className={r.status === s ? 'on' : ''}><input type="radio" name={`st-${r.id}`} checked={r.status === s} onChange={() => setRows(rows.map((x) => x.id === r.id ? { ...x, status: s } : x))} />{s}</label>
+                  ))}</div>
+                </Neo>
+              ))}
+            </div>
+            <button className="primary" onClick={simpan} disabled={busy} style={{ marginTop: 16 }}><Save size={17} /> {busy ? 'Menyimpan…' : 'Simpan Absensi'}</button>
+          </>}
+          {kelas && !rows.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}. Tambahkan dulu di menu Data Siswa.</p></Neo>}
+        </>}
+        {tab === 'rekap' && <>
+          <Neo className="formCard">
+            <div className="grid2">
+              <label>Kelas<input value={kelas} onChange={(e) => setKelas(e.target.value)} placeholder="Contoh: 1A" /></label>
+              <label>Bulan<select value={bulan} onChange={(e) => setBulan(e.target.value)}><option value="">Semua bulan</option>{['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'].map((b, i) => <option key={b} value={i + 1}>{b}</option>)}</select></label>
+            </div>
+            <button className="primary" onClick={loadRekap} disabled={!kelas}>Tampilkan Rekap</button>
+          </Neo>
+          {rekap.length > 0 && <Neo><div className="overflow-x-auto"><table className="w-full text-left"><thead className="bg-slate-50 text-slate-400 text-[10px] uppercase"><tr><th className="p-3">Nama</th><th className="p-3 text-center">H</th><th className="p-3 text-center">S</th><th className="p-3 text-center">I</th><th className="p-3 text-center">A</th><th className="p-3 text-center">Jml</th><th className="p-3 text-center">Hadir %</th></tr></thead><tbody className="divide-y">{rekap.map((r) => <tr key={r.siswa_id}><td className="p-3 font-black text-slate-700">{r.nama}</td><td className="p-3 text-center font-bold">{r.H}</td><td className="p-3 text-center font-bold">{r.S}</td><td className="p-3 text-center font-bold">{r.I}</td><td className="p-3 text-center font-bold">{r.A}</td><td className="p-3 text-center font-bold">{r.total}</td><td className="p-3 text-center font-black text-blue-600">{r.persen}%</td></tr>)}</tbody></table></div></Neo>}
+        </>}
+      </>}
+    </AkademikShell>
+  );
+}
+
+function NilaiPage() {
+  const [tab, setTab] = useState<'input' | 'rekap'>('input');
+  const [kelas, setKelas] = useState('');
+  const [mapel, setMapel] = useState('');
+  const [jenis, setJenis] = useState('Harian');
+  const [rows, setRows] = useState<Any[]>([]);
+  const [rekap, setRekap] = useState<Any[]>([]);
+  const [copied, setCopied] = useState(false);
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  const [notReady, setNotReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const me: Any = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+  useEffect(() => { if (me.mapel) setMapel(me.mapel); }, []);
+  function loadInput() {
+    if (!kelas) return;
+    api(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then((j) => setRows((j.data || []).map((s: Any) => ({ ...s, skor: '' })))).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+  }
+  function loadRekap() {
+    if (!kelas) return;
+    api(`/api/nilai/rekap?kelas=${encodeURIComponent(kelas)}${mapel ? `&mapel=${encodeURIComponent(mapel)}` : ''}`).then((j) => setRekap(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+  }
+  async function simpan() {
+    setBusy(true); setErr('');
+    const items = rows.filter((r) => r.skor !== '' && r.skor !== null).map((r) => ({ siswa_id: r.id, skor: Number(r.skor) }));
+    if (!items.length) { setErr('Isi dulu minimal satu nilai.'); setBusy(false); return; }
+    try { await api('/api/nilai', { method: 'POST', body: JSON.stringify({ kelas, mapel, jenis, items }) }); say('Nilai tersimpan.'); setRows(rows.map((r) => ({ ...r, skor: '' }))); }
+    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+  }
+  function salinRapor() {
+    const head = ['Nama', 'Mapel', 'PR', 'Harian', 'Tugas', 'Projek', 'Portofolio', 'Sumatif', 'STS', 'SAS', 'Rata-rata'];
+    const lines = [head.join('\t'), ...rekap.map((r) => [r.nama, r.mapel, r.PR, r.Harian, r.Tugas, r.Projek, r.Portofolio, r.Sumatif, r.STS, r.SAS, r.AVG].join('\t'))];
+    const text = lines.join('\n');
+    const done = () => { setCopied(true); setTimeout(() => setCopied(false), 2500); };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    else fallbackCopy(text, done);
+  }
+  function fallbackCopy(text: string, done: () => void) {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch { setErr('Gagal menyalin. Coba lagi.'); }
+    document.body.removeChild(ta);
+  }
+  return (
+    <AkademikShell title="Nilai" sub="Input nilai per kelas dan mapel — rekapnya bisa langsung disalin untuk rapor." err={err} toast={toast}>
+      {notReady ? <AkademikNotReady /> : <>
+        <div className="waliTabs">
+          <button className={tab === 'input' ? 'active' : ''} onClick={() => setTab('input')}>Input Nilai</button>
+          <button className={tab === 'rekap' ? 'active' : ''} onClick={() => { setTab('rekap'); loadRekap(); }}>Rekap &amp; Salin Rapor</button>
+        </div>
+        {tab === 'input' && <>
+          <Neo className="formCard">
+            <div className="grid2">
+              <label>Kelas<input value={kelas} onChange={(e) => setKelas(e.target.value)} placeholder="Contoh: 1A" /></label>
+              <label>Mata Pelajaran<input value={mapel} onChange={(e) => setMapel(e.target.value)} placeholder="Contoh: Bahasa Indonesia" /></label>
+            </div>
+            <label>Kategori nilai<select value={jenis} onChange={(e) => setJenis(e.target.value)}>{['Harian', 'PR', 'Tugas', 'Projek', 'Portofolio', 'Sumatif', 'STS', 'SAS'].map((j) => <option key={j}>{j}</option>)}</select></label>
+            <button className="primary" onClick={loadInput} disabled={!kelas || !mapel}>Tampilkan Siswa</button>
+          </Neo>
+          {rows.length > 0 && <>
+            <div className="adminList">
+              {rows.map((r) => (
+                <Neo key={r.id} className="adminRow">
+                  <div className="adminInfo"><b>{r.nama}</b><span>NIS {r.nis}</span></div>
+                  <input type="number" min={0} max={100} className="skorInput" placeholder="0–100" value={r.skor} onChange={(e) => setRows(rows.map((x) => x.id === r.id ? { ...x, skor: e.target.value } : x))} />
+                </Neo>
+              ))}
+            </div>
+            <button className="primary" onClick={simpan} disabled={busy} style={{ marginTop: 16 }}><Save size={17} /> {busy ? 'Menyimpan…' : 'Simpan Nilai'}</button>
+          </>}
+          {kelas && mapel && !rows.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}. Tambahkan dulu di menu Data Siswa.</p></Neo>}
+        </>}
+        {tab === 'rekap' && <>
+          <Neo className="formCard">
+            <div className="grid2">
+              <label>Kelas<input value={kelas} onChange={(e) => setKelas(e.target.value)} placeholder="Contoh: 1A" /></label>
+              <label>Mata Pelajaran<input value={mapel} onChange={(e) => setMapel(e.target.value)} placeholder="Kosongkan untuk semua mapel" /></label>
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button className="primary compact" onClick={loadRekap} disabled={!kelas}>Tampilkan Rekap</button>
+              <button className="primary compact" onClick={salinRapor} disabled={!rekap.length}><Copy size={17} /> {copied ? 'Tersalin!' : 'Salin untuk Rapor'}</button>
+            </div>
+            <p className="muted" style={{ marginTop: 10 }}>Tombol salin menyalin tabel sebagai teks bertab — tempel langsung ke spreadsheet atau aplikasi rapor.</p>
+          </Neo>
+          {rekap.length > 0 && <Neo><div className="overflow-x-auto"><table className="w-full text-left text-[11px]"><thead className="bg-slate-50 text-slate-400 font-black uppercase"><tr><th className="p-3">Siswa</th><th className="p-3">Mapel</th><th className="p-3 text-center">PR</th><th className="p-3 text-center">HRN</th><th className="p-3 text-center">TGS</th><th className="p-3 text-center">PRJ</th><th className="p-3 text-center">PFT</th><th className="p-3 text-center">SUM</th><th className="p-3 text-center">STS</th><th className="p-3 text-center">SAS</th><th className="p-3 text-center">AVG</th></tr></thead><tbody className="divide-y">{rekap.map((r) => <tr key={r.siswa_id + r.mapel}><td className="p-3 font-black text-slate-800">{r.nama}</td><td className="p-3 font-bold uppercase text-slate-400">{r.mapel}</td><td className="p-3 text-center font-bold">{r.PR}</td><td className="p-3 text-center font-bold">{r.Harian}</td><td className="p-3 text-center font-bold">{r.Tugas}</td><td className="p-3 text-center font-bold">{r.Projek}</td><td className="p-3 text-center font-bold">{r.Portofolio}</td><td className="p-3 text-center font-bold">{r.Sumatif}</td><td className="p-3 text-center font-bold">{r.STS}</td><td className="p-3 text-center font-bold">{r.SAS}</td><td className="p-3 text-center font-black text-blue-600 bg-slate-50">{r.AVG}</td></tr>)}</tbody></table></div></Neo>}
+        </>}
+      </>}
+    </AkademikShell>
+  );
+}
+
+function JurnalPage() {
+  const [list, setList] = useState<Any[]>([]);
+  const [kelas, setKelas] = useState('');
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  const [notReady, setNotReady] = useState(false);
+  const [f, setF] = useState({ tanggal: new Date().toISOString().split('T')[0], kelas: '', materi: '', tujuan: '', kegiatan: '', catatan: '' });
+  function load(k = kelas) {
+    api('/api/jurnal' + (k ? `?kelas=${encodeURIComponent(k)}` : '')).then((j) => setList(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+  }
+  useEffect(() => { load(''); }, []);
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+  async function tambah(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    try { await api('/api/jurnal', { method: 'POST', body: JSON.stringify(f) }); setF({ ...f, materi: '', tujuan: '', kegiatan: '', catatan: '' }); load(); say('Jurnal tersimpan.'); }
+    catch (e: any) { setErr(e.message); }
+  }
+  async function hapus(j: Any) {
+    if (!confirm('Hapus jurnal ini?')) return;
+    try { await api(`/api/jurnal/${j.id}`, { method: 'DELETE' }); load(); } catch (e: any) { setErr(e.message); }
+  }
+  return (
+    <AkademikShell title="Jurnal Mengajar" sub="Catatan harian kegiatan belajar mengajar." err={err} toast={toast}>
+      {notReady ? <AkademikNotReady /> : <>
+        <Neo className="formCard">
+          <h2>Tulis jurnal harian</h2>
+          <form onSubmit={tambah}>
+            <div className="grid2">
+              <label>Kelas<input required value={f.kelas} onChange={(e) => setF({ ...f, kelas: e.target.value })} placeholder="Contoh: 1A" /></label>
+              <label>Tanggal<input required type="date" value={f.tanggal} onChange={(e) => setF({ ...f, tanggal: e.target.value })} /></label>
+            </div>
+            <label>Materi pembelajaran<input required value={f.materi} onChange={(e) => setF({ ...f, materi: e.target.value })} placeholder="Materi hari ini" /></label>
+            <label>Tujuan pembelajaran<textarea className="form-input-premium" value={f.tujuan} onChange={(e) => setF({ ...f, tujuan: e.target.value })} /></label>
+            <label>Kegiatan pembelajaran<textarea className="form-input-premium" value={f.kegiatan} onChange={(e) => setF({ ...f, kegiatan: e.target.value })} /></label>
+            <label>Catatan / refleksi<textarea className="form-input-premium" value={f.catatan} onChange={(e) => setF({ ...f, catatan: e.target.value })} /></label>
+            <button className="primary">Simpan Jurnal</button>
+          </form>
+        </Neo>
+        <div className="searchBar"><Search size={18} /><input value={kelas} onChange={(e) => { setKelas(e.target.value); load(e.target.value); }} placeholder="Filter kelas (kosongkan untuk semua)…" /></div>
+        <div className="adminList">
+          {list.map((j) => (
+            <Neo key={j.id} className="adminRow">
+              <div className="adminInfo"><b>{j.materi}</b><span>{j.tanggal} • Kelas {j.kelas}</span>{j.kegiatan && <small>{j.kegiatan}</small>}</div>
+              <div className="adminActions"><button className="dangerBtn" onClick={() => hapus(j)}><Trash2 size={16} /> Hapus</button></div>
+            </Neo>
+          ))}
+          {!list.length && <Neo><p className="muted">Belum ada jurnal.</p></Neo>}
+        </div>
+      </>}
+    </AkademikShell>
   );
 }
 
@@ -564,6 +1006,11 @@ function App() {
         {page === 'dashboard' && <Dashboard go={setPage} openDoc={(d) => { setOpenDoc(d); setPage('documents'); }} />}
         {page === 'generator' && <Generator key={genKey} onSaved={() => setGenKey((k) => k + 1)} />}
         {page === 'documents' && <Documents openDoc={openDoc} setPage={setPage} />}
+        {page === 'wali' && <WaliKelas />}
+        {page === 'siswa' && <SiswaPage />}
+        {page === 'absen' && <AbsenPage />}
+        {page === 'nilai' && <NilaiPage />}
+        {page === 'jurnal' && <JurnalPage />}
         {page === 'profile' && <Profile />}
         {page === 'admin' && <AdminUsers />}
       </main>
