@@ -753,6 +753,52 @@ app.post('/api/siswa', async (c) => {
   return c.json({ success: true, id }, 201);
 });
 
+// Impor massal siswa dari Excel (diproses di browser, dikirim ke sini
+// per baris). Maksimal 200 baris per request; frontend mengirim
+// bertahap kalau filenya lebih besar. Duplikat NIS di tahun ajaran
+// yang sama dilewati dan dilaporkan, bukan menggagalkan semuanya.
+app.post('/api/siswa/bulk', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const items = Array.isArray(b.items) ? b.items : [];
+  if (!items.length || items.length > 200) return err(c, 400, 'VALIDATION_ERROR');
+  let berhasil = 0, duplikat = 0, gagal = 0;
+  const errors: any[] = [];
+  try {
+    for (let i = 0; i < items.length; i++) {
+      const it = items[i] || {};
+      const nis = String(it.nis || '').trim().slice(0, 30);
+      const nama = String(it.nama || '').trim().slice(0, 100);
+      const jk = String(it.jk || 'L').trim().toUpperCase() === 'P' ? 'P' : 'L';
+      const kelas = String(it.kelas || '').trim().slice(0, 40);
+      const tahun = String(it.tahun_ajaran || '').trim();
+      if (!nis || !nama || !kelas || !TAHUN_RE.test(tahun)) {
+        gagal++;
+        errors.push({ baris: i + 1, nis: nis || '-', alasan: 'Data tidak lengkap (NIS, Nama, Kelas, dan Tahun Ajaran wajib diisi)' });
+        continue;
+      }
+      try {
+        await c.env.DB.prepare(
+          'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran) VALUES(?,?,?,?,?,?,?)',
+        ).bind(crypto.randomUUID(), c.get('userId'), nis, nama, jk, kelas, tahun).run();
+        berhasil++;
+      } catch (e: any) {
+        if (String(e?.message || '').includes('UNIQUE')) {
+          duplikat++;
+          errors.push({ baris: i + 1, nis, alasan: 'NIS sudah terdaftar di tahun ajaran ini' });
+        } else {
+          gagal++;
+          errors.push({ baris: i + 1, nis, alasan: 'Gagal menyimpan' });
+        }
+      }
+    }
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+  return c.json({ success: true, berhasil, duplikat, gagal, errors: errors.slice(0, 20) });
+});
+
 app.delete('/api/siswa/:id', async (c) => {
   const id = c.req.param('id');
   const row: any = await c.env.DB.prepare('SELECT user_id FROM siswa WHERE id=?').bind(id).first().catch(() => null);
