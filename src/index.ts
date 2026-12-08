@@ -91,13 +91,13 @@ async function audit(
   }
 }
 
-// PBKDF2 210.000 iterasi, sesuai README.
-// PENTING (perbaikan 2026-12-08 malam): akun yang dibuat SEBELUM
-// perbaikan memakai 100.000 iterasi. Kalau login hanya memakai
-// 210.000, akun lama tidak akan pernah cocok dan terkunci.
-// Karena itu login mencoba 210.000 dulu, lalu 100.000, dan kalau
-// yang cocok adalah yang lama, hash-nya langsung diperbarui ke 210.000.
-async function hashPassword(p: string, s?: string, iterations = 210000) {
+// PBKDF2 100.000 iterasi — BATAS MAKSIMUM Cloudflare Workers.
+// Jangan naikkan: Workers menolak iteration count di atas 100.000
+// ("Pbkdf2 failed: iteration counts above 100000 are not supported").
+// Itulah penyebab Daftar/Login selalu INTERNAL_ERROR setelah file
+// perbaikan pertama mengubahnya ke 210.000. README yang menulis
+// 210.000 itu salah untuk Workers; 100.000 adalah nilai yang benar.
+async function hashPassword(p: string, s?: string, iterations = 100000) {
   s = s || crypto.randomUUID() + crypto.randomUUID();
   const k = await crypto.subtle.importKey('raw', te.encode(p), 'PBKDF2', false, [
     'deriveBits',
@@ -158,39 +158,6 @@ app.get('/api/health', (c) =>
   c.json({ ok: true, service: 'PerangkatKelas1', version: 'perbaikan-1' }),
 );
 
-// ---------- DIAGNOSTIK SEMENTARA (hapus setelah Daftar berhasil) ----------
-// GET /api/debug — tidak menampilkan secret, hanya ya/tidak dan pesan error.
-// Dipakai untuk mengetahui pasti kenapa Daftar gagal: DB, PBKDF2, atau secret.
-app.get('/api/debug', async (c) => {
-  const out: any = { version: 'perbaikan-1-diagnostik' };
-  out.db_present = !!c.env.DB;
-  try {
-    const r: any = await c.env.DB.prepare('SELECT COUNT(*) n FROM users').first();
-    out.db_ok = true;
-    out.users_count = r?.n ?? null;
-  } catch (e: any) {
-    out.db_ok = false;
-    out.db_error = String(e?.message || e);
-  }
-  try {
-    const h = await hashPassword('Test12345', 'testsalt', 1000);
-    out.pbkdf2_1000_ok = true;
-    out.pbkdf2_hash_len = h.hash.length;
-  } catch (e: any) {
-    out.pbkdf2_1000_ok = false;
-    out.pbkdf2_error = String(e?.message || e);
-  }
-  try {
-    await hashPassword('Test12345', 'testsalt', 210000);
-    out.pbkdf2_210k_ok = true;
-  } catch (e: any) {
-    out.pbkdf2_210k_ok = false;
-    out.pbkdf2_210k_error = String(e?.message || e);
-  }
-  out.jwt_secret_set = !!c.env.JWT_SECRET;
-  out.groq_key_set = !!c.env.GROQ_API_KEY;
-  return c.json(out);
-});
 
 // ---------- Auth: register / login / logout ----------
 app.post('/api/auth/register', async (c) => {
@@ -250,16 +217,9 @@ app.post('/api/auth/login', async (c) => {
     .first();
   if (!u) return err(c, 401, 'INVALID_CREDENTIALS');
   const pw = String(b.password || '');
-  // Coba 210.000 dulu (akun baru), lalu 100.000 (akun lama).
-  let ok = (await hashPassword(pw, u.password_salt, 210000)).hash === u.password_hash;
-  if (!ok && (await hashPassword(pw, u.password_salt, 100000)).hash === u.password_hash) {
-    ok = true;
-    // Perbarui hash akun lama ke 210.000 iterasi, salt tetap sama.
-    const baru = await hashPassword(pw, u.password_salt, 210000);
-    await c.env.DB.prepare('UPDATE users SET password_hash=? WHERE id=?')
-      .bind(baru.hash, u.id)
-      .run();
-  }
+  // Satu-satunya iterasi yang didukung Workers: 100.000.
+  const ok =
+    (await hashPassword(pw, u.password_salt, 100000)).hash === u.password_hash;
   if (!ok) return err(c, 401, 'INVALID_CREDENTIALS');
 
   const now = Math.floor(Date.now() / 1000);
