@@ -628,4 +628,88 @@ app.get('/api/ai/quota', async (c) => {
 async function create(c: any, jenis: string, materi: string, cptext: string, title?: string) {
   if (!JENIS_PERANGKAT.includes(jenis as any)) throw Error('VALIDATION_ERROR');
   if (!materi || materi.trim().length < 3 || materi.length > 200) {
-    throw Error('VA
+    throw Error('VALIDATION_ERROR');
+  }
+  const r = await reserve(c.env.DB, c.get('userId'));
+  try {
+    const g = await groq(
+      c.env,
+      r.cfg,
+      `Jenis ${jenis}; Kelas 1/Fase A; materi ${materi}; CP: ${cptext}`,
+    );
+    await finish(c.env.DB, r.id, g);
+    const id = crypto.randomUUID();
+    const judul = title || g.data.judul || materi;
+    await c.env.DB.prepare(
+      "INSERT INTO perangkat(id,user_id,jenis,judul,materi,content_json,status) VALUES(?,?,?,?,?,?,'draft')",
+    )
+      .bind(id, c.get('userId'), jenis, judul, materi, JSON.stringify(g.data))
+      .run();
+    await audit(c.env.DB, c.get('userId'), 'generate_perangkat', 'perangkat', id);
+    return c.json({ success: true, id, data: g.data, usage: g.usage });
+  } catch (e: any) {
+    await c.env.DB
+      .prepare("UPDATE ai_usage SET status='failed',error_code=? WHERE id=?")
+      .bind(String(e.message || 'ERROR').slice(0, 100), r.id)
+      .run();
+    throw e;
+  }
+}
+
+function quotaError(c: any, e: any) {
+  const msg = String(e.message || '');
+  const isQuota = msg.includes('QUOTA') || msg.includes('LIMIT');
+  return c.json(
+    {
+      success: false,
+      code: isQuota ? msg : 'GENERATE_FAILED',
+      message: isQuota
+        ? 'Kuota AI gratis mencapai batas. Tidak ada fallback berbayar.'
+        : 'Generator gagal. Coba lagi sebentar lagi.',
+    },
+    isQuota ? 429 : 500,
+  );
+}
+
+app.post('/api/generate-mulok', async (c) => {
+  try {
+    const b: any = await c.req.json();
+    const cp: any = await c.env.DB.prepare(
+      'SELECT * FROM cp_muatan_lokal WHERE id=?',
+    )
+      .bind(b.cp_mulok_id)
+      .first();
+    if (!cp) return err(c, 404, 'CP_MULOK_NOT_FOUND');
+    return create(c, b.jenis || 'modul_ajar', b.materi, cp.capaian, b.judul);
+  } catch (e: any) {
+    if (e.message === 'VALIDATION_ERROR') return err(c, 400, 'VALIDATION_ERROR');
+    return quotaError(c, e);
+  }
+});
+
+app.post('/api/generate', async (c) => {
+  try {
+    const b: any = await c.req.json();
+    const cp: any = await c.env.DB.prepare(
+      'SELECT * FROM capaian_pembelajaran WHERE id=?',
+    )
+      .bind(b.cp_id)
+      .first();
+    if (!cp) return err(c, 404, 'CP_NOT_FOUND');
+    return create(c, b.jenis, b.materi, cp.cp, b.judul);
+  } catch (e: any) {
+    if (e.message === 'VALIDATION_ERROR') return err(c, 400, 'VALIDATION_ERROR');
+    return quotaError(c, e);
+  }
+});
+
+app.all('/api/*', (c) => err(c, 404, 'NOT_FOUND'));
+app.get('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+
+// Jangan bocorkan pesan error internal ke klien.
+app.onError((e, c) => {
+  console.error(e);
+  return c.json({ success: false, error: 'INTERNAL_ERROR' }, 500);
+});
+
+export default app;
