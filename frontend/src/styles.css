@@ -65,7 +65,11 @@ textarea{resize:vertical;line-height:1.6}
 
 /* Layout */
 .shell{min-height:100vh}
-.side{position:fixed;inset:0 auto 0 0;width:212px;background:linear-gradient(180deg,#46368f,#3a2d7d);color:#fff;padding:28px 20px;display:flex;flex-direction:column;z-index:20}
+.side{position:fixed;inset:0 auto 0 0;width:212px;background:linear-gradient(180deg,#46368f,#3a2d7d);color:#fff;padding:28px 20px;display:flex;flex-direction:column;z-index:20;transition:transform .3s ease}
+.side nav{overflow-y:auto;flex:1;min-height:0;scrollbar-width:thin}
+.menuFab{display:none}
+.backdrop{display:none}
+.sideClose{display:none}
 .logo{display:flex;gap:12px;align-items:center;margin-bottom:40px}
 .logo b{background:#fff;color:var(--purple);width:46px;height:46px;display:grid;place-items:center;border-radius:16px}
 .logo span{font-size:13px;line-height:1.2;font-weight:700}
@@ -166,19 +170,21 @@ textarea{resize:vertical;line-height:1.6}
 .profileCard form{text-align:left}
 .profileCard .bigAvatar{width:90px;height:90px;margin:6px auto 10px;display:grid;place-items:center;font-size:32px}
 .bigAvatar{width:90px;height:90px;font-size:32px}
-.bottom{display:none}
 
 @media(max-width:900px){
   .auth{grid-template-columns:1fr;padding:28px}.authArt{display:none}.login{margin:auto;width:min(100%,480px)}
-  .side{display:none}.content{margin-left:0;padding:25px 20px 100px}
-  .bottom{position:fixed;z-index:50;bottom:12px;left:12px;right:12px;display:flex;justify-content:space-around;background:#f1f3f8;padding:8px;border-radius:22px;box-shadow:0 10px 32px #9ca0ad66,-4px -4px 14px #fff}
-  .bottom button{border:0;background:transparent;color:#8a8797;display:grid;gap:3px;place-items:center;padding:8px 14px;border-radius:14px;transition:all .2s ease}
-  .bottom button.active{background:#e8e5f7;color:var(--purple)}
+  /* Sidebar jadi drawer di HP: tersembunyi di kiri, geser masuk saat dibuka. */
+  .side{width:min(280px,85vw);transform:translateX(-110%);box-shadow:0 0 60px rgba(0,0,0,.35)}
+  .side.open{transform:translateX(0)}
+  .menuFab{display:grid;place-items:center;position:fixed;z-index:30;top:14px;left:14px;width:46px;height:46px;border:0;border-radius:14px;background:#fff;color:var(--purple);box-shadow:0 8px 22px #9ca0ad66;cursor:pointer}
+  .backdrop{display:block;position:fixed;inset:0;z-index:15;background:rgba(20,16,40,.45)}
+  .sideClose{display:grid;place-items:center;position:absolute;top:22px;right:14px;width:36px;height:36px;border:0;border-radius:12px;background:#ffffff14;color:#fff;cursor:pointer}
+  .content{margin-left:0;padding:74px 20px 30px}
   .top h1{font-size:26px}.hero{min-height:0}.hero h2{font-size:27px}.heroShape{display:none}
   .stats{grid-template-columns:repeat(2,1fr)}.stats .neo:last-child{grid-column:span 2}.grid2{grid-template-columns:1fr}.docs{grid-template-columns:repeat(2,1fr)}
 }
 @media(max-width:580px){
-  .content{padding:22px 15px 95px}.neo{border-radius:20px;padding:19px;box-shadow:7px 7px 18px #d8dae1,-7px -7px 18px #fff}
+  .content{padding:68px 15px 30px}.neo{border-radius:20px;padding:19px;box-shadow:7px 7px 18px #d8dae1,-7px -7px 18px #fff}
   .top{align-items:flex-start}.top h1{font-size:23px}.top p{font-size:13px}
   .hero{padding:24px}.hero h2{font-size:24px}.hero p{font-size:14px;line-height:1.5}
   .stats{gap:14px}.stats .neo{padding:16px;display:block}.statIcon{width:42px;height:42px;margin-bottom:12px}
@@ -186,12 +192,12 @@ textarea{resize:vertical;line-height:1.6}
   .choiceGrid,.typeGrid{grid-template-columns:1fr}.formCard{padding:20px}
   .steps{gap:35px}.steps span:not(:last-child):after{width:38px}
   .material{align-items:flex-start;gap:10px}.material small{font-size:11px}
-  .editorTop{display:grid;gap:12px}.docs{grid-template-columns:1fr}.bottom button{padding:8px 10px}
+  .editorTop{display:grid;gap:12px}.docs{grid-template-columns:1fr}
   .auth{padding:18px}.login{padding:25px}.login h2{font-size:25px}
   .editorActions .primary{width:100%}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 @media print{
-  .side,.bottom,.editorActions,.back,.steps,.toast{display:none!important}
+  .side,.menuFab,.backdrop,.editorActions,.back,.steps,.toast{display:none!important}
   .content{margin:0;padding:0}.neo{box-shadow:none}
 }
