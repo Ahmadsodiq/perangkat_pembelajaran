@@ -3,7 +3,7 @@ import { createRoot } from 'react-dom/client';
 import {
   Home, PlusCircle, FolderOpen, UserRound, BookOpen, LogOut, Sparkles,
   ChevronRight, ArrowLeft, Save, Trash2, Printer, Copy, Check, X,
-  FileText, Search, Eye, Pencil, Clock,
+  FileText, Search, Eye, Pencil, Clock, ShieldCheck, KeyRound, UserPlus,
 } from 'lucide-react';
 import './styles.css';
 
@@ -125,11 +125,13 @@ function Login({ done }: { done: () => void }) {
 
 // ---------- Navigasi ----------
 function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => void; logout: () => void }) {
+  const me: Any = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
   const items: [string, any, string][] = [
     ['dashboard', Home, 'Beranda'],
     ['generator', PlusCircle, 'Buat'],
     ['documents', FolderOpen, 'Dokumen'],
     ['profile', UserRound, 'Profil'],
+    ...(me.role === 'admin' ? [['admin', ShieldCheck, 'Admin'] as [string, any, string][]] : []),
   ];
   return <>
     <aside className="side">
@@ -448,6 +450,97 @@ function Profile() {
   );
 }
 
+// ---------- Super Admin: kelola pengguna ----------
+function AdminUsers() {
+  const [users, setUsers] = useState<Any[] | null>(null);
+  const [q, setQ] = useState('');
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  const [showForm, setShowForm] = useState(false);
+  const [f, setF] = useState({ nama: '', sekolah: '', email: '', password: '', role: 'guru' });
+  const me: Any = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
+
+  function load() {
+    api('/api/admin/users').then((j) => setUsers(j.data || [])).catch((e: any) => setErr(e.message));
+  }
+  useEffect(load, []);
+
+  const filtered = (users || []).filter((u) => !q || (u.nama + ' ' + u.email + ' ' + (u.sekolah || '')).toLowerCase().includes(q.toLowerCase()));
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+
+  async function createUser(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    try {
+      await api('/api/admin/users', { method: 'POST', body: JSON.stringify(f) });
+      setF({ nama: '', sekolah: '', email: '', password: '', role: 'guru' });
+      setShowForm(false); load(); say('Akun baru dibuat.');
+    } catch (e: any) { setErr(e.message === 'EMAIL_EXISTS' ? 'Email ini sudah terdaftar.' : e.message); }
+  }
+  async function resetPw(u: Any) {
+    const pw = prompt(`Password baru untuk ${u.nama} (${u.email}). Minimal 8 karakter, sesi lamanya langsung mati.`);
+    if (!pw) return;
+    if (pw.length < 8) { setErr('Password baru minimal 8 karakter.'); return; }
+    try {
+      await api(`/api/admin/users/${u.id}/reset-password`, { method: 'POST', body: JSON.stringify({ password: pw }) });
+      say(`Password ${u.nama} sudah direset. Beritahu password barunya ke guru itu lewat jalur aman, jangan di grup umum.`);
+    } catch (e: any) { setErr(e.message); }
+  }
+  async function toggleRole(u: Any) {
+    const role = u.role === 'admin' ? 'guru' : 'admin';
+    if (!confirm(`Ubah ${u.nama} menjadi ${role}?`)) return;
+    try { await api(`/api/admin/users/${u.id}/role`, { method: 'PATCH', body: JSON.stringify({ role }) }); load(); say('Peran diubah.'); }
+    catch (e: any) { setErr(e.message === 'LAST_ADMIN' ? 'Tidak bisa: ini admin terakhir.' : e.message === 'CANNOT_DEMOTE_SELF' ? 'Tidak bisa menurunkan peran diri sendiri.' : e.message); }
+  }
+  async function hapus(u: Any) {
+    if (!confirm(`Hapus akun ${u.nama} (${u.email}) beserta semua perangkatnya? Tindakan ini tidak bisa dibatalkan.`)) return;
+    try { await api(`/api/admin/users/${u.id}`, { method: 'DELETE' }); load(); say('Akun dihapus.'); }
+    catch (e: any) { setErr(e.message === 'LAST_ADMIN' ? 'Tidak bisa: ini admin terakhir.' : e.message === 'CANNOT_DELETE_SELF' ? 'Tidak bisa menghapus diri sendiri.' : e.message); }
+  }
+
+  return (
+    <section>
+      <Toast msg={toast} />
+      <header className="top"><div><span className="eyebrow">SUPER ADMIN</span><h1>Kelola Pengguna</h1><p className="muted">{users ? `${users.length} akun terdaftar` : 'Memuat…'} • Hanya admin yang bisa membuka halaman ini.</p></div>
+        <button className="primary compact" onClick={() => setShowForm(!showForm)}><UserPlus size={17} /> {showForm ? 'Tutup Form' : 'Buat Akun'}</button>
+      </header>
+
+      {showForm && <Neo className="formCard" >
+        <h2>Buat akun baru</h2>
+        <form onSubmit={createUser}>
+          <label>Nama lengkap<input required value={f.nama} onChange={(e) => setF({ ...f, nama: e.target.value })} /></label>
+          <label>Sekolah<input value={f.sekolah} onChange={(e) => setF({ ...f, sekolah: e.target.value })} /></label>
+          <label>Email<input required type="email" value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></label>
+          <label>Password awal<input required type="password" minLength={8} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} placeholder="Minimal 8 karakter" /></label>
+          <label>Peran<select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}><option value="guru">Guru</option><option value="admin">Admin</option></select></label>
+          <button className="primary">Buat Akun</button>
+        </form>
+      </Neo>}
+
+      <div className="searchBar"><Search size={18} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari nama, email, atau sekolah…" /></div>
+      {err && <div className="error">{err}</div>}
+      {!users && <><Skeleton h={70} /><Skeleton h={70} /></>}
+      <div className="adminList">
+        {filtered.map((u) => (
+          <Neo key={u.id} className="adminRow">
+            <div className="adminInfo">
+              <b>{u.nama} {u.id === me.id && <span className="pill">Anda</span>}</b>
+              <span>{u.email}</span>
+              <small>{u.sekolah || 'Sekolah belum diisi'} • {u.total_perangkat || 0} perangkat • sejak {fmtDate(u.created_at)}</small>
+            </div>
+            <div className="adminActions">
+              <span className={u.role === 'admin' ? 'pill adminPill' : 'pill'}>{u.role === 'admin' ? 'Admin' : 'Guru'}</span>
+              <button className="iconBtn" onClick={() => resetPw(u)} title="Reset password"><KeyRound size={16} /> Reset Password</button>
+              <button className="iconBtn" onClick={() => toggleRole(u)} title="Ubah peran"><ShieldCheck size={16} /> {u.role === 'admin' ? 'Jadi Guru' : 'Jadi Admin'}</button>
+              {u.id !== me.id && <button className="dangerBtn" onClick={() => hapus(u)} title="Hapus akun"><Trash2 size={16} /> Hapus</button>}
+            </div>
+          </Neo>
+        ))}
+      </div>
+      {users && !filtered.length && <Neo><p className="muted">Tidak ada pengguna yang cocok.</p></Neo>}
+    </section>
+  );
+}
+
 // ---------- App ----------
 function App() {
   const [authed, setAuthed] = useState(!!localStorage.getItem('pk1_token'));
@@ -472,6 +565,7 @@ function App() {
         {page === 'generator' && <Generator key={genKey} onSaved={() => setGenKey((k) => k + 1)} />}
         {page === 'documents' && <Documents openDoc={openDoc} setPage={setPage} />}
         {page === 'profile' && <Profile />}
+        {page === 'admin' && <AdminUsers />}
       </main>
     </div>
   );
