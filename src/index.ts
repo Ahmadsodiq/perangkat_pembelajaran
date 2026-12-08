@@ -618,4 +618,147 @@ async function groq(env: Env, cfg: any, prompt: string) {
   }
   if (!r.ok) throw Error(r.status === 429 ? 'PROVIDER_QUOTA_EXHAUSTED' : 'GROQ_ERROR');
   const content = j?.choices?.[0]?.message?.content;
-  if (typeof content
+  if (typeof content !== 'string' || !content.trim()) throw Error('GROQ_BAD_RESPONSE');
+  let data: any;
+  try {
+    data = JSON.parse(content);
+  } catch {
+    throw Error('GROQ_BAD_RESPONSE');
+  }
+  if (!data || typeof data !== 'object' || Array.isArray(data)) {
+    throw Error('GROQ_BAD_RESPONSE');
+  }
+  return { data, usage: j.usage || {} };
+}
+
+async function finish(db: D1Database, id: string, g: any) {
+  const i = g.usage.prompt_tokens || 0;
+  const o = g.usage.completion_tokens || 0;
+  await db
+    .prepare(
+      "UPDATE ai_usage SET status='success',input_tokens=?,output_tokens=?,total_tokens=? WHERE id=?",
+    )
+    .bind(i, o, i + o, id)
+    .run();
+  await db
+    .prepare('UPDATE ai_daily_quota SET total_tokens=total_tokens+? WHERE usage_date=?')
+    .bind(i + o, day())
+    .run();
+}
+
+app.get('/api/ai/quota', async (c) => {
+  const cfg: any = await c.env.DB.prepare('SELECT * FROM ai_config WHERE id=1').first();
+  const q: any = await c.env.DB.prepare('SELECT * FROM ai_daily_quota WHERE usage_date=?')
+    .bind(day())
+    .first();
+  const u: any = await c.env.DB.prepare(
+    "SELECT COUNT(*) n FROM ai_usage WHERE user_id=? AND created_at>=datetime('now','start of day') AND status IN ('reserved','success')",
+  )
+    .bind(c.get('userId'))
+    .first();
+  if (!cfg) return err(c, 500, 'AI_NOT_CONFIGURED');
+  return c.json({
+    mode: 'FREE_ONLY',
+    model: cfg.model,
+    global: {
+      requests: q?.requests || 0,
+      request_limit: cfg.global_daily_requests,
+      tokens: q?.total_tokens || 0,
+      token_limit: cfg.global_daily_tokens,
+      blocked: !!q?.blocked,
+    },
+    user: {
+      requests_today: +(u?.n || 0),
+      request_limit: cfg.user_daily_requests,
+    },
+  });
+});
+
+async function create(c: any, jenis: string, materi: string, cptext: string, title?: string) {
+  if (!JENIS_PERANGKAT.includes(jenis as any)) throw Error('VALIDATION_ERROR');
+  if (!materi || materi.trim().length < 3 || materi.length > 200) {
+    throw Error('VALIDATION_ERROR');
+  }
+  const r = await reserve(c.env.DB, c.get('userId'));
+  try {
+    const g = await groq(
+      c.env,
+      r.cfg,
+      `Jenis ${jenis}; Kelas 1/Fase A; materi ${materi}; CP: ${cptext}`,
+    );
+    await finish(c.env.DB, r.id, g);
+    const id = crypto.randomUUID();
+    const judul = title || g.data.judul || materi;
+    await c.env.DB.prepare(
+      "INSERT INTO perangkat(id,user_id,jenis,judul,materi,content_json,status) VALUES(?,?,?,?,?,?,'draft')",
+    )
+      .bind(id, c.get('userId'), jenis, judul, materi, JSON.stringify(g.data))
+      .run();
+    await audit(c.env.DB, c.get('userId'), 'generate_perangkat', 'perangkat', id);
+    return c.json({ success: true, id, data: g.data, usage: g.usage });
+  } catch (e: any) {
+    await c.env.DB
+      .prepare("UPDATE ai_usage SET status='failed',error_code=? WHERE id=?")
+      .bind(String(e.message || 'ERROR').slice(0, 100), r.id)
+      .run();
+    throw e;
+  }
+}
+
+function quotaError(c: any, e: any) {
+  const msg = String(e.message || '');
+  const isQuota = msg.includes('QUOTA') || msg.includes('LIMIT');
+  return c.json(
+    {
+      success: false,
+      code: isQuota ? msg : 'GENERATE_FAILED',
+      message: isQuota
+        ? 'Kuota AI gratis mencapai batas. Tidak ada fallback berbayar.'
+        : 'Generator gagal. Coba lagi sebentar lagi.',
+    },
+    isQuota ? 429 : 500,
+  );
+}
+
+app.post('/api/generate-mulok', async (c) => {
+  try {
+    const b: any = await c.req.json();
+    const cp: any = await c.env.DB.prepare(
+      'SELECT * FROM cp_muatan_lokal WHERE id=?',
+    )
+      .bind(b.cp_mulok_id)
+      .first();
+    if (!cp) return err(c, 404, 'CP_MULOK_NOT_FOUND');
+    return create(c, b.jenis || 'modul_ajar', b.materi, cp.capaian, b.judul);
+  } catch (e: any) {
+    if (e.message === 'VALIDATION_ERROR') return err(c, 400, 'VALIDATION_ERROR');
+    return quotaError(c, e);
+  }
+});
+
+app.post('/api/generate', async (c) => {
+  try {
+    const b: any = await c.req.json();
+    const cp: any = await c.env.DB.prepare(
+      'SELECT * FROM capaian_pembelajaran WHERE id=?',
+    )
+      .bind(b.cp_id)
+      .first();
+    if (!cp) return err(c, 404, 'CP_NOT_FOUND');
+    return create(c, b.jenis, b.materi, cp.cp, b.judul);
+  } catch (e: any) {
+    if (e.message === 'VALIDATION_ERROR') return err(c, 400, 'VALIDATION_ERROR');
+    return quotaError(c, e);
+  }
+});
+
+app.all('/api/*', (c) => err(c, 404, 'NOT_FOUND'));
+app.get('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+
+// Jangan bocorkan pesan error internal ke klien.
+app.onError((e, c) => {
+  console.error(e);
+  return c.json({ success: false, error: 'INTERNAL_ERROR' }, 500);
+});
+
+export default app;
