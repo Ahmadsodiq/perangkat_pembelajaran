@@ -895,6 +895,20 @@ function SiswaPage() {
   );
 }
 
+// Cetak rekap ke jendela baru (dipakai Absensi & Nilai): kop sekolah,
+// tabel rekap, dan kolom tanda tangan Kepala Sekolah + Wali Kelas.
+// Polanya sama seperti Cetak Laporan di halaman Wali Kelas.
+function escHtml(v: any) {
+  return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
+const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+function cetakLaporanJendela(judul: string, sub: string, thead: string, tbody: string, me: Any) {
+  const win = window.open('', '_blank', 'width=900,height=700');
+  if (!win) return;
+  win.document.write(`<html><head><title>${escHtml(judul)}</title><style>body{font-family:sans-serif;padding:40px;color:#333;line-height:1.4}.header{border-bottom:3px solid #000;padding-bottom:15px;margin-bottom:20px}.school-name{font-size:22px;font-weight:900;margin:0;text-transform:uppercase}h1{text-align:center;font-size:16px;text-transform:uppercase;margin:25px 0}table{width:100%;border-collapse:collapse;margin-top:10px}th,td{border:1px solid #000;padding:8px;font-size:12px;text-align:left}th{background:#f0f0f0;text-transform:uppercase}td.num,th.num{text-align:center}.footer{margin-top:60px;display:flex;justify-content:space-between;font-size:12px}.sign-box{text-align:center;width:220px}.sign-space{height:80px}</style></head><body><div class="header"><h2 class="school-name">${escHtml(me.sekolah || 'Sekolah')}</h2><p>${escHtml(sub)}</p></div><h1>${escHtml(judul)}</h1><table><thead>${thead}</thead><tbody>${tbody}</tbody></table><div class="footer"><div class="sign-box">Mengetahui,<br>Kepala Sekolah<br><div class="sign-space"></div><strong>___________________</strong></div><div class="sign-box">Dicetak pada ${new Date().toLocaleDateString('id-ID')},<br>Wali Kelas<br><div class="sign-space"></div><strong>${escHtml(me.nama || '')}</strong><br>NIP: ${escHtml(me.nip || '-')}</div></div><script>window.print();<\/script></body></html>`);
+  win.document.close();
+}
+
 function AbsenPage() {
   const [tab, setTab] = useState<'input' | 'rekap'>('input');
   const [kelas, setKelas] = useState('');
@@ -906,6 +920,7 @@ function AbsenPage() {
   const [toast, setToast] = useState('');
   const [notReady, setNotReady] = useState(false);
   const [busy, setBusy] = useState(false);
+  const me: Any = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
   function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
   function loadInput() {
     if (!kelas) return;
@@ -914,6 +929,13 @@ function AbsenPage() {
   function loadRekap() {
     if (!kelas) return;
     api(`/api/absen/rekap?kelas=${encodeURIComponent(kelas)}${bulan ? `&bulan=${bulan}` : ''}`).then((j) => setRekap(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+  }
+  function cetakRekap() {
+    if (!rekap.length) return;
+    const periode = bulan ? NAMA_BULAN[Number(bulan) - 1] : 'Semua bulan';
+    const thead = '<tr><th>No</th><th>Nama</th><th class="num">H</th><th class="num">S</th><th class="num">I</th><th class="num">A</th><th class="num">Jml</th><th class="num">Hadir %</th></tr>';
+    const tbody = rekap.map((r, i) => `<tr><td>${i + 1}</td><td>${escHtml(r.nama)}</td><td class="num">${r.H}</td><td class="num">${r.S}</td><td class="num">${r.I}</td><td class="num">${r.A}</td><td class="num">${r.total}</td><td class="num">${r.persen}%</td></tr>`).join('');
+    cetakLaporanJendela('Rekap Absensi', `Kelas ${kelas} • ${periode}`, thead, tbody, me);
   }
   async function simpan() {
     setBusy(true); setErr('');
@@ -956,7 +978,10 @@ function AbsenPage() {
               <label>Kelas<input value={kelas} onChange={(e) => setKelas(e.target.value)} placeholder="Contoh: 1A" /></label>
               <label>Bulan<select value={bulan} onChange={(e) => setBulan(e.target.value)}><option value="">Semua bulan</option>{['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'].map((b, i) => <option key={b} value={i + 1}>{b}</option>)}</select></label>
             </div>
-            <button className="primary" onClick={loadRekap} disabled={!kelas}>Tampilkan Rekap</button>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button className="primary compact" onClick={loadRekap} disabled={!kelas}>Tampilkan Rekap</button>
+              <button className="primary compact" onClick={cetakRekap} disabled={!rekap.length}><Printer size={17} /> Cetak Rekap</button>
+            </div>
           </Neo>
           {rekap.length > 0 && <Neo><div className="overflow-x-auto"><table className="w-full text-left"><thead className="bg-slate-50 text-slate-400 text-[10px] uppercase"><tr><th className="p-3">Nama</th><th className="p-3 text-center">H</th><th className="p-3 text-center">S</th><th className="p-3 text-center">I</th><th className="p-3 text-center">A</th><th className="p-3 text-center">Jml</th><th className="p-3 text-center">Hadir %</th></tr></thead><tbody className="divide-y">{rekap.map((r) => <tr key={r.siswa_id}><td className="p-3 font-black text-slate-700">{r.nama}</td><td className="p-3 text-center font-bold">{r.H}</td><td className="p-3 text-center font-bold">{r.S}</td><td className="p-3 text-center font-bold">{r.I}</td><td className="p-3 text-center font-bold">{r.A}</td><td className="p-3 text-center font-bold">{r.total}</td><td className="p-3 text-center font-black text-blue-600">{r.persen}%</td></tr>)}</tbody></table></div></Neo>}
         </>}
@@ -1008,12 +1033,18 @@ function NilaiPage() {
     try { document.execCommand('copy'); done(); } catch { setErr('Gagal menyalin. Coba lagi.'); }
     document.body.removeChild(ta);
   }
+  function cetakRekap() {
+    if (!rekap.length) return;
+    const thead = '<tr><th>No</th><th>Nama</th><th>Mapel</th><th class="num">PR</th><th class="num">HRN</th><th class="num">TGS</th><th class="num">PRJ</th><th class="num">PFT</th><th class="num">SUM</th><th class="num">STS</th><th class="num">SAS</th><th class="num">AVG</th></tr>';
+    const tbody = rekap.map((r, i) => `<tr><td>${i + 1}</td><td>${escHtml(r.nama)}</td><td>${escHtml(r.mapel)}</td><td class="num">${r.PR}</td><td class="num">${r.Harian}</td><td class="num">${r.Tugas}</td><td class="num">${r.Projek}</td><td class="num">${r.Portofolio}</td><td class="num">${r.Sumatif}</td><td class="num">${r.STS}</td><td class="num">${r.SAS}</td><td class="num">${r.AVG}</td></tr>`).join('');
+    cetakLaporanJendela('Rekap Nilai', `Kelas ${kelas}${mapel ? ` • ${mapel}` : ''}`, thead, tbody, me);
+  }
   return (
     <AkademikShell title="Nilai" sub="Input nilai per kelas dan mapel — rekapnya bisa langsung disalin untuk rapor." err={err} toast={toast}>
       {notReady ? <AkademikNotReady /> : <>
         <div className="waliTabs">
           <button className={tab === 'input' ? 'active' : ''} onClick={() => setTab('input')}>Input Nilai</button>
-          <button className={tab === 'rekap' ? 'active' : ''} onClick={() => { setTab('rekap'); loadRekap(); }}>Rekap &amp; Salin Rapor</button>
+          <button className={tab === 'rekap' ? 'active' : ''} onClick={() => { setTab('rekap'); loadRekap(); }}>Rekap, Salin &amp; Cetak</button>
         </div>
         {tab === 'input' && <>
           <Neo className="formCard">
@@ -1046,6 +1077,7 @@ function NilaiPage() {
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button className="primary compact" onClick={loadRekap} disabled={!kelas}>Tampilkan Rekap</button>
               <button className="primary compact" onClick={salinRapor} disabled={!rekap.length}><Copy size={17} /> {copied ? 'Tersalin!' : 'Salin untuk Rapor'}</button>
+              <button className="primary compact" onClick={cetakRekap} disabled={!rekap.length}><Printer size={17} /> Cetak Rekap</button>
             </div>
             <p className="muted" style={{ marginTop: 10 }}>Tombol salin menyalin tabel sebagai teks bertab — tempel langsung ke spreadsheet atau aplikasi rapor.</p>
           </Neo>

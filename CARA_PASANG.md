@@ -1,0 +1,285 @@
+# Cara Pasang — Perbaikan PerangkatKelas1
+
+File-file di folder ini adalah **pengganti penuh** (bukan tambalan).
+Upload satu per satu ke repo `perangkat_pembelajaran`, di lokasi yang sama
+dengan nama file-nya. Jangan kirim sebagai zip.
+
+## 1. File yang di-upload (timpa yang lama)
+
+| File di sini | Tujuan di repo |
+|---|---|
+| `src/index.ts` | `src/index.ts` (timpa) |
+| `frontend/src/main.tsx` | `frontend/src/main.tsx` (timpa) |
+| `frontend/src/styles.css` | `frontend/src/styles.css` (timpa) |
+| `migrations/0008_indeks_kuota.sql` | `migrations/0008_indeks_kuota.sql` (baru) |
+| `migrations/0009_password_changed_at.sql` | `migrations/0009_password_changed_at.sql` (baru, untuk reset password admin) |
+| `migrations/0010_guru_wali.sql` | `migrations/0010_guru_wali.sql` (baru, untuk Wali Kelas) |
+| `migrations/0011_akademik.sql` | `migrations/0011_akademik.sql` (baru, untuk Data Siswa, Absensi, Nilai, Jurnal) |
+| `.gitignore` | `.gitignore` (baru) |
+| `.dev.vars.example` | `.dev.vars.example` (baru) |
+| `frontend/.env.example` | `frontend/.env.example` (baru) |
+
+## 2. File yang dihapus dari repo
+
+Hapus dua file lama ini (sudah tidak dipakai, dan bikin bingung):
+
+- `frontend/src/main.jsx`
+- `frontend/src/style.css`
+
+## 3. Perbaiki `frontend/index.html` (1 baris + 1 meta)
+
+Buka `frontend/index.html` di repo, ganti baris script-nya:
+
+Dari:
+```html
+<script type="module" src="/src/main.jsx"></script>
+```
+
+Menjadi:
+```html
+<script type="module" src="/src/main.tsx"></script>
+```
+
+Ini perbaikan paling penting untuk tampilan: selama ini yang tampil
+adalah `main.jsx` lama, bukan `main.tsx` yang baru. Setelah diganti,
+semua fitur dan tampilan baru di `main.tsx` baru benar-benar tampil.
+
+Opsional, tambahkan di `<head>` (boleh dilewati):
+```html
+<meta name="description" content="PerangkatKelas1 — ruang kerja guru Kelas 1 Fase A: CP, Wasis Basa, modul ajar, LKPD, dan asesmen dengan AI gratis.">
+```
+
+## 4. Migrasi database — LANGKAH PALING PENTING
+
+Setelah semua file di atas ter-upload, jalankan migrasi (di laptop/komputer):
+
+```bash
+npx wrangler d1 migrations apply perangkat_pembelajaran --remote
+```
+
+Perintah ini menerapkan migrasi `0001` sampai `0008`, termasuk membuat
+tabel `users`. **Tanpa langkah ini, Daftar dan Login akan selalu
+`INTERNAL_ERROR`, karena tabel `users` belum ada di database remote.**
+
+Catatan: `package.json` lama tidak punya script `db:migrate`, jadi
+perintah `npm run db:migrate:remote` dari README lama akan gagal.
+File `package.json` baru di paket ini sudah menambahkan script itu,
+jadi setelah upload `package.json` baru, perintah berikut juga bisa dipakai:
+
+```bash
+npm run db:migrate:remote
+```
+
+Cek hasilnya: perintah migrasi harus menampilkan `0001_initial`,
+`0002_ai`, sampai `0008_indeks_kuota` sebagai applied. Setelah itu
+baru coba Daftar lagi.
+
+## 5. Secret & CORS (penting)
+
+Di Cloudflare Worker, pastikan secret ini sudah ada:
+
+```bash
+npx wrangler secret put JWT_SECRET
+npx wrangler secret put GROQ_API_KEY
+```
+
+CORS sekarang dibatasi lewat variabel `FRONTEND_ORIGIN`. Isi dengan
+domain frontend final, contoh:
+
+```
+FRONTEND_ORIGIN=https://perangkatkelas1.pages.dev
+```
+
+Kalau belum diisi, API masih mengizinkan semua origin (mode lama).
+Segera isi begitu domain frontend sudah final.
+
+Untuk jalan lokal, salin `.dev.vars.example` menjadi `.dev.vars`
+dan isi nilainya. Jangan commit `.dev.vars` (sudah ada di `.gitignore`).
+
+## 6. Deploy
+
+```bash
+npm run deploy
+```
+
+## 7. Cek setelah deploy
+
+1. Buka situs, login, lalu logout — token lama harus sudah tidak bisa
+   dipakai lagi (coba buka Dokumen Saya setelah logout, harus kembali
+   ke halaman login).
+2. Buat satu perangkat baru dari Generator, lalu buka di Dokumen Saya:
+   dokumen harus bisa dibuka, judul/status bisa diedit dan disimpan,
+   dan bisa dihapus.
+3. Buka Profil, ubah nama/sekolah, simpan — harus tersimpan.
+4. Di Generator, pilih satu CP — teks CP lengkap harus tampil di bawah
+   pilihan, bukan hanya nama elemennya.
+5. Cek di HP: menu bawah harus rapi, kartu tidak terpotong, animasi
+   masuk terasa halus.
+
+## Super Admin — Kelola Pengguna (baru)
+
+Menu **Admin** hanya muncul untuk akun `role='admin'`. Di sana admin bisa:
+- Melihat semua pengguna (nama, email, sekolah, peran, jumlah perangkat)
+- Membuat akun guru/admin baru langsung dari panel
+- **Reset password** guru — sesi lama guru itu langsung mati, jadi guru harus login lagi dengan password baru
+- Mengubah peran guru ↔ admin
+- Menghapus akun guru beserta semua perangkatnya
+
+Admin tidak bisa menghapus atau menurunkan peran dirinya sendiri, dan
+admin terakhir tidak bisa dihapus/diturunkan.
+
+### Cara membuat akun admin pertama
+
+Akun yang daftar lewat situs selalu jadi `guru`. Jadi admin pertama
+harus dipromosikan lewat D1 Console (kotak SQL yang sama seperti migrasi):
+
+```sql
+UPDATE users SET role='admin' WHERE email='email-admin-nya';
+```
+
+Ganti `email-admin-nya` dengan email akun Ahmad (atau akun yang mau
+dijadikan super admin). Setelah itu logout lalu login lagi dengan akun
+itu — menu **Admin** akan muncul di sidebar / menu bawah.
+
+### Migrasi 0009
+
+Jalankan juga migrasi ini (bersamaan dengan 0001–0008):
+
+```bash
+npx wrangler d1 migrations apply perangkat_pembelajaran --remote
+```
+
+Atau di D1 Console, jalankan SQL di `migrations/0009_password_changed_at.sql`.
+Tanpa migrasi ini pun reset password tetap jalan, tapi sesi lama guru
+tidak langsung mati (baru mati setelah token 24 jam habis).
+
+## Wali Kelas — Administrasi Guru & Wali (baru)
+
+Fitur dari Teacher Admin Pro yang dipindahkan ke aplikasi ini:
+
+**Yang diambil:**
+- **Data Guru** — NIP, mata pelajaran, jabatan, status, telepon. Diisi di Profil (guru mengisi sendiri) atau di panel Admin saat membuat akun.
+- **Wali Kelas** — menu baru di sidebar. Guru menambahkan kelas perwaliannya (kelas + tahun ajaran, contoh: `1A`, `2025/2026`).
+- **Catatan Wali / Bimbingan** — catat kejadian atau pembinaan per siswa: nama siswa, kelas, tanggal, kategori (Akademik/Karakter/Disiplin/Kesehatan/Lainnya), isi catatan, dan tindak lanjut.
+- **Kunjungan Rumah** — catat hasil kunjungan ke rumah siswa beserta tindak lanjut.
+- **Rekap & Cetak** — ringkasan jumlah kelas perwalian, catatan, dan kunjungan per kelas, plus tombol **Cetak Laporan** (kop sekolah, tanda tangan kepala sekolah dan wali kelas).
+
+**Yang TIDAK diambil (sengaja):** Absensi, Nilai, dan Jurnal — aplikasi ini tidak punya data siswa dan nilai, jadi ketiga fitur itu tetap di Teacher Admin Pro.
+
+### Migrasi 0010
+
+Jalankan juga migrasi ini (bersamaan dengan 0001–0009):
+
+```bash
+npx wrangler d1 migrations apply perangkat_pembelajaran --remote
+```
+
+Atau di D1 Console, tempel isi `migrations/0010_guru_wali.sql` (hanya baris SQL-nya, tanpa komentar `--`).
+Kalau migrasi ini belum dijalankan, halaman Wali Kelas menampilkan pesan "migrasi 0010 belum dijalankan" dan endpoint wali mengembalikan `WALI_BELUM_SIAP` — fitur lain tetap jalan normal.
+
+## Akademik — Data Siswa, Absensi, Nilai, Jurnal (baru)
+
+Lanjutan dari Teacher Admin Pro. Urutan pakainya:
+
+1. **Data Siswa** — isi dulu daftar siswa (NIS, nama, jenis kelamin, kelas, tahun ajaran). Data siswa adalah milik guru yang login; guru lain tidak bisa melihatnya.
+2. **Absensi** — pilih kelas dan tanggal, tandai tiap siswa H (Hadir), S (Sakit), I (Izin), atau A (Alpa), lalu Simpan. Absen hari yang sama bisa ditimpa. Tab Rekap menampilkan jumlah H/S/I/A dan persen kehadiran per siswa, bisa difilter per bulan.
+3. **Nilai** — pilih kelas, mata pelajaran, dan kategori (Harian/PR/Tugas/Projek/Portofolio/Sumatif/STS/SAS), isi skor 0–100 tiap siswa, lalu Simpan. Tab Rekap menampilkan rata-rata tiap kategori per siswa per mapel beserta rata-rata akhir (AVG), dengan format yang sama seperti Teacher Admin Pro.
+4. **Jurnal** — tulis jurnal harian: kelas, tanggal, materi, tujuan, kegiatan, dan catatan/refleksi.
+
+**Salin untuk Rapor:** di tab Rekap Nilai ada tombol **Salin untuk Rapor**. Tombol itu menyalin tabel rekap sebagai teks bertab — tempel langsung ke spreadsheet atau aplikasi rapor, tanpa ketik ulang.
+
+### Cetak Rekap Absensi dan Rekap Nilai
+
+Di tab Rekap, selain menampilkan tabel, sekarang ada tombol **Cetak Rekap**:
+
+- **Absensi → Rekap & Cetak → Cetak Rekap:** mencetak rekap kelas dan bulan yang sedang ditampilkan — kolom No, Nama, H, S, I, A, Jml, Hadir %.
+- **Nilai → Rekap, Salin & Cetak → Cetak Rekap:** mencetak rekap kelas dan mapel yang sedang ditampilkan — kolom No, Nama, Mapel, PR, HRN, TGS, PRJ, PFT, SUM, STS, SAS, AVG.
+
+Hasil cetaknya membuka jendela baru dengan kop nama sekolah, judul rekap, tabel, dan kolom tanda tangan **Kepala Sekolah** dan **Wali Kelas** (nama + NIP diambil dari profil yang login), lalu dialog cetak langsung muncul. Di HP, pilih "Simpan sebagai PDF" di dialog cetak kalau mau disimpan sebagai file.
+
+Tidak ada migrasi baru untuk fitur ini — cukup upload `frontend/src/main.tsx` yang baru, lalu deploy.
+
+### Impor Data Siswa dari Excel
+
+Di halaman **Data Siswa**, di bawah form tambah manual, ada kartu **Impor dari Excel**:
+
+1. Klik **Unduh Template Excel** — file `template-siswa.xlsx` berisi kolom `NIS | Nama | JK | Kelas | Tahun Ajaran` dan 2 contoh baris. Isi dengan data siswa, lalu simpan.
+2. Klik **Pilih File Excel** dan pilih file `.xlsx` (atau `.xls`/`.csv`) itu. Aplikasi membaca file di HP langsung — file tidak diunggah ke server lain.
+3. Periksa pratinjau: baris yang tidak lengkap (NIS/Nama/Kelas/Tahun Ajaran kosong, atau tahun ajaran bukan format `2025/2026`) ditandai merah dan tidak ikut diimpor.
+4. Klik **Impor N Siswa**. Hasilnya dilaporkan: berapa berhasil, berapa duplikat (NIS yang sama di tahun ajaran yang sama — dilewati, bukan error), dan berapa gagal beserta alasannya.
+
+Tidak ada migrasi baru untuk fitur ini — cukup upload `src/index.ts` dan `frontend/src/main.tsx` yang baru, lalu deploy. Pustaka Excel dimuat dari internet (CDN) saat tombol dipakai, jadi impor butuh koneksi internet.
+
+### Migrasi 0011
+
+Jalankan juga migrasi ini (bersamaan dengan 0001–0010):
+
+```bash
+npx wrangler d1 migrations apply perangkat_pembelajaran --remote
+```
+
+Atau di D1 Console, tempel isi `migrations/0011_akademik.sql` (hanya baris SQL-nya, tanpa komentar `--`).
+Kalau migrasi ini belum dijalankan, keempat halaman akademik menampilkan pesan "migrasi 0011 belum dijalankan" dan endpointnya mengembalikan `AKADEMIK_BELUM_SIAP` — fitur lain tetap jalan normal.
+
+## Menu jadi sidebar saja (baru)
+
+Menu bawah di HP dihapus — menunya sudah 10 item dan tidak muat, jadi terpotong dan harus digeser. Sekarang semua menu hanya lewat **sidebar**:
+
+- Di HP, ketuk tombol **☰** di kiri atas untuk membuka sidebar (drawer). Semua 10 menu ada di sana dan bisa di-scroll kalau tidak muat. Ketuk tombol **✕**, area gelap di luar sidebar, atau salah satu menu untuk menutupnya.
+- Di laptop/desktop, sidebar tetap terlihat seperti biasa di kiri.
+
+Tidak ada migrasi baru untuk perubahan ini — cukup upload `frontend/src/main.tsx` dan `frontend/src/styles.css` yang baru, lalu deploy.
+
+## Tampilan baru — seperti gambar referensi (baru)
+
+Warna dan sidebar diubah mengikuti gambar yang dikirim:
+
+- **Latar** jadi hijau mint lembut, kartu-kartu jadi putih dengan bayangan halus (sebelumnya abu-abu neumorphism)
+- **Sidebar** jadi panel navy gelap melayang dengan sudut membulat, seperti di gambar; menu yang aktif tampil sebagai pil putih dengan teks gelap; di bawahnya ada avatar + nama guru yang login, lalu tombol Keluar
+- **Aksen** mengikuti gambar: oranye (Withdraw), teal (Invite), ungu (Sell) untuk ikon statistik dan tombol
+- **Font** jadi Plus Jakarta Sans, seperti di gambar
+- Hero dashboard jadi kartu putih dengan aksen teal
+
+Tidak ada perubahan fungsi dan tidak ada migrasi baru — cukup upload `frontend/src/main.tsx` dan `frontend/src/styles.css` yang baru, lalu deploy.
+
+**Perbaikan jarak menu:** menu sidebar sempat meregang jauh di layar tinggi (termasuk saat membuka tampilan desktop di HP) karena baris grid sidebar memenuhi seluruh tinggi panel. Sudah diperbaiki — menu sekarang menempel ke atas dengan jarak normal, dan pil menu aktif tidak ikut membesar. Cukup upload `frontend/src/styles.css` yang baru, lalu deploy.
+
+## Yang diperbaiki di paket ini
+
+Backend (`src/index.ts`):
+- Logout benar-benar mencabut token (masuk `revoked_tokens`).
+- CRUD perangkat lengkap: buka satu dokumen, buat manual, edit, hapus.
+- `PATCH /api/profile` untuk edit profil.
+- Endpoint Muatan Lokal: `GET /api/mulok` dan `GET /api/mulok/:id/cp`.
+- CORS dibatasi lewat `FRONTEND_ORIGIN`.
+- Rate limit login/register: 10 percobaan per 15 menit per IP.
+- Batas kuota AI per menit benar-benar ditegakkan (10/menit).
+- Reserve kuota atomik, jadi dua generate bersamaan tidak bisa
+  sama-sama lolos melewati kuota global.
+- PBKDF2 100.000 iterasi (maksimal yang diizinkan Cloudflare Workers; angka 210.000 di README salah untuk Workers dan sempat membuat Daftar/Login selalu INTERNAL_ERROR).
+- Respons Groq divalidasi; kalau JSON-nya rusak, generate gagal
+  dengan pesan yang rapi, bukan crash.
+- Error internal tidak lagi dikirim mentah ke pengguna.
+- Audit log ditulis untuk generate, buat, ubah, hapus, login, logout.
+
+Frontend (`main.tsx` + `styles.css` + `index.html`):
+- Satu entry point saja: `main.tsx`. `main.jsx` lama dihapus.
+- Tampilan lebih halus: animasi masuk, skeleton saat memuat,
+  kartu terangkat saat hover, transisi 0,25 detik, tombol dan
+  input dengan fokus yang jelas.
+- Dokumen Saya: ada pencarian, klik untuk buka detail, edit
+  judul/status, dan hapus dengan konfirmasi.
+- Editor draf AI bisa diedit per bagian dan tombol Simpan
+  benar-benar menyimpan ke server (dulu tidak berfungsi).
+- Ada tombol Salin dan Cetak di hasil generate.
+- Profil bisa diedit dan disimpan.
+- Logout memanggil server dulu, baru menghapus token di HP.
+- Form register tidak lagi terisi nama bawaan.
+- Preview teks CP lengkap tampil di Generator.
+
+## Catatan
+
+File-file ini saya tulis berdasarkan pembacaan kode repo, **tanpa
+menjalankan, build, atau test kode di sini**. Jadi setelah upload,
+lakukan cek nomor 1–5 di atas. Kalau ada error saat deploy, kirim
+pesan error-nya ke saya beserta langkah yang sedang dilakukan.

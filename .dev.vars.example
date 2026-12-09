@@ -1,0 +1,5 @@
+# Salin file ini menjadi .dev.vars untuk jalan lokal, lalu isi nilainya.
+# JANGAN commit .dev.vars ke GitHub.
+JWT_SECRET=isi-dengan-secret-acak-minimal-32-karakter
+GROQ_API_KEY=isi-dengan-groq-api-key-anda
+FRONTEND_ORIGIN=http://localhost:5173

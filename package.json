@@ -1,16 +1,1 @@
-{
-  "name": "perangkat-pembelajaran",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "build": "npm --prefix frontend install && npm --prefix frontend run build",
-    "deploy": "npm run build && wrangler deploy",
-    "dev": "wrangler dev"
-  },
-  "dependencies": {
-    "hono": "^4.13.17"
-  },
-  "devDependencies": {
-    "wrangler": "^4.159.0"
-  }
-}
+{"dependencies":{"hono":"^4.13.17"},"devDependencies":{"wrangler":"^4.159.0"},"name":"perangkat-pembelajaran","private":true,"scripts":{"build":"npm --prefix frontend install && npm --prefix frontend run build","db:migrate:local":"wrangler d1 migrations apply perangkat_pembelajaran --local","db:migrate:remote":"wrangler d1 migrations apply perangkat_pembelajaran --remote","deploy":"npm run build && wrangler deploy","dev":"wrangler dev"},"type":"module"}
