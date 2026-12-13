@@ -1025,6 +1025,37 @@ app.post('/api/nilai', async (c) => {
   return c.json({ success: true });
 });
 
+// --- KKM per mapel (penanda ketuntasan) ---
+// Nilai di bawah KKM ditandai merah di grid dan rekap. Bawaan 75
+// kalau guru belum mengatur. Butuh tabel kkm_mapel (migrasi 0014);
+// sebelum migrasi, KKM selalu 75 dan menyimpan KKM ditolak halus.
+const KKM_BAWAAN = 75;
+async function ambilKkm(c: any, mapel: string) {
+  try {
+    const r: any = await c.env.DB.prepare('SELECT kkm FROM kkm_mapel WHERE user_id=? AND mapel=?').bind(c.get('userId'), mapel).first();
+    return r ? Number(r.kkm) : KKM_BAWAAN;
+  } catch {
+    return KKM_BAWAAN;
+  }
+}
+app.post('/api/nilai/kkm', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const mapel = String(b.mapel || '').trim().slice(0, 60);
+  const kkm = Number(b.kkm);
+  if (!mapel || !Number.isInteger(kkm) || kkm < 0 || kkm > 100) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO kkm_mapel(id,user_id,mapel,kkm) VALUES(?,?,?,?)
+       ON CONFLICT(user_id,mapel) DO UPDATE SET kkm=excluded.kkm`,
+    ).bind(crypto.randomUUID(), c.get('userId'), mapel, kkm).run();
+    return c.json({ success: true, mapel, kkm });
+  } catch (e) {
+    if (String((e as any)?.message || e).includes('no such')) return err(c, 503, 'KKM_BELUM_SIAP');
+    throw e;
+  }
+});
+
 // --- Nilai grid (seperti absensi bulanan) ---
 // Kolom per kategori berurutan: Harian 1-8, PR 1-4, Tugas 1-4,
 // Projek 1-2, Portofolio 1-2, Sumatif 1-4, STS, SAS. Satu sel =
@@ -1043,7 +1074,7 @@ app.get('/api/nilai/grid', async (c) => {
     if (!kelas || !mapel || !['ganjil', 'genap'].includes(semester) || !TAHUN_RE.test(tahunAjaran)) return err(c, 400, 'VALIDATION_ERROR');
     const s = await c.env.DB.prepare('SELECT id,nis,nama,jk FROM siswa WHERE user_id=? AND kelas=? ORDER BY nama ASC').bind(c.get('userId'), kelas).all();
     const n = await c.env.DB.prepare('SELECT siswa_id,jenis_nilai,urutan,skor FROM nilai WHERE user_id=? AND kelas=? AND mapel=? AND semester=? AND tahun_ajaran=? AND urutan IS NOT NULL').bind(c.get('userId'), kelas, mapel, semester, tahunAjaran).all();
-    return c.json({ siswa: s.results || [], nilai: n.results || [] });
+    return c.json({ siswa: s.results || [], nilai: n.results || [], kkm: await ambilKkm(c, mapel) });
   } catch (e) {
     if (nilaiGridMissing(e)) return err(c, 503, 'NILAI_GRID_BELUM_SIAP');
     throw e;
@@ -1143,7 +1174,10 @@ app.get('/api/nilai/rekap', async (c) => {
       const aktif = vals.filter((v) => v > 0);
       return { ...s, PR: vals[0], Harian: vals[1], Tugas: vals[2], Projek: vals[3], Portofolio: vals[4], Sumatif: vals[5], STS: vals[6], SAS: vals[7], AVG: aktif.length ? Math.round(aktif.reduce((a, b) => a + b, 0) / aktif.length) : 0 };
     });
-    return c.json({ data });
+    // KKM tiap mapel yang muncul di rekap, untuk penanda Tuntas/Belum.
+    const kkm: any = {};
+    for (const m of [...new Set(data.map((d: any) => d.mapel))]) kkm[m] = await ambilKkm(c, m);
+    return c.json({ data, kkm });
   } catch (e) {
     if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
     throw e;

@@ -1148,6 +1148,8 @@ function NilaiPage() {
   const [grid, setGrid] = useState<Record<string, string>>({});
   const [dirty, setDirty] = useState(false);
   const [loadedKey, setLoadedKey] = useState('');
+  const [kkm, setKkm] = useState(75);
+  const [kkmMap, setKkmMap] = useState<Record<string, number>>({});
   const [rekap, setRekap] = useState<Any[]>([]);
   const [copied, setCopied] = useState(false);
   const [err, setErr] = useState('');
@@ -1176,6 +1178,7 @@ function NilaiPage() {
       const g: Record<string, string> = {};
       (j.nilai || []).forEach((n: Any) => { g[`${n.siswa_id}|${n.jenis_nilai}|${n.urutan}`] = String(n.skor); });
       setGrid(g);
+      if (typeof j.kkm === 'number') setKkm(j.kkm);
       setDirty(false);
     } catch (e: any) {
       if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true);
@@ -1210,7 +1213,20 @@ function NilaiPage() {
   }
   function loadRekap() {
     if (!kelas) return;
-    api(`/api/nilai/rekap?kelas=${encodeURIComponent(kelas)}${mapel ? `&mapel=${encodeURIComponent(mapel)}` : ''}&semester=${semester}&tahun_ajaran=${encodeURIComponent(tahunAjaran)}`).then((j) => setRekap(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+    api(`/api/nilai/rekap?kelas=${encodeURIComponent(kelas)}${mapel ? `&mapel=${encodeURIComponent(mapel)}` : ''}&semester=${semester}&tahun_ajaran=${encodeURIComponent(tahunAjaran)}`).then((j) => { setRekap(j.data || []); setKkmMap(j.kkm || {}); }).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+  }
+  // KKM mapel yang sedang dipilih; disimpan saat kolomnya ditinggalkan.
+  async function simpanKkm(v: string) {
+    const n = Number(v);
+    if (!mapel || !Number.isInteger(n) || n < 0 || n > 100 || n === kkm) return;
+    try {
+      await api('/api/nilai/kkm', { method: 'POST', body: JSON.stringify({ mapel, kkm: n }) });
+      setKkm(n);
+      say(`KKM ${mapel} disimpan: ${n}. Nilai di bawahnya ditandai merah.`);
+    } catch (e: any) {
+      if (e.message === 'KKM_BELUM_SIAP') setErr('Pengaturan KKM butuh migrasi 0014. Jalankan SQL migrasi 0014 di D1 Console dulu.');
+      else setErr(e.message);
+    }
   }
   function salinRapor() {
     const head = ['Nama', 'Mapel', 'PR', 'Harian', 'Tugas', 'Projek', 'Portofolio', 'Sumatif', 'STS', 'SAS', 'Rata-rata'];
@@ -1227,8 +1243,8 @@ function NilaiPage() {
   }
   function cetakRekap() {
     if (!rekap.length) return;
-    const thead = '<tr><th>No</th><th>Nama</th><th>Mapel</th><th class="num">PR</th><th class="num">HRN</th><th class="num">TGS</th><th class="num">PRJ</th><th class="num">PFT</th><th class="num">SUM</th><th class="num">STS</th><th class="num">SAS</th><th class="num">AVG</th></tr>';
-    const tbody = rekap.map((r, i) => `<tr><td>${i + 1}</td><td>${escHtml(r.nama)}</td><td>${escHtml(r.mapel)}</td><td class="num">${r.PR}</td><td class="num">${r.Harian}</td><td class="num">${r.Tugas}</td><td class="num">${r.Projek}</td><td class="num">${r.Portofolio}</td><td class="num">${r.Sumatif}</td><td class="num">${r.STS}</td><td class="num">${r.SAS}</td><td class="num">${r.AVG}</td></tr>`).join('');
+    const thead = '<tr><th>No</th><th>Nama</th><th>Mapel</th><th class="num">PR</th><th class="num">HRN</th><th class="num">TGS</th><th class="num">PRJ</th><th class="num">PFT</th><th class="num">SUM</th><th class="num">STS</th><th class="num">SAS</th><th class="num">AVG</th><th class="num">Ket.</th></tr>';
+    const tbody = rekap.map((r, i) => { const kk = kkmMap[r.mapel] ?? 75; const ket = r.AVG === 0 ? '–' : r.AVG >= kk ? 'Tuntas' : 'Belum Tuntas'; return `<tr><td>${i + 1}</td><td>${escHtml(r.nama)}</td><td>${escHtml(r.mapel)}</td><td class="num">${r.PR}</td><td class="num">${r.Harian}</td><td class="num">${r.Tugas}</td><td class="num">${r.Projek}</td><td class="num">${r.Portofolio}</td><td class="num">${r.Sumatif}</td><td class="num">${r.STS}</td><td class="num">${r.SAS}</td><td class="num">${r.AVG}</td><td class="num">${ket}</td></tr>`; }).join('');
     cetakLaporanJendela('Rekap Nilai', `Kelas ${kelas}${mapel ? ` • ${mapel}` : ''} • Semester ${semester === 'ganjil' ? 'Ganjil (Jul–Des)' : 'Genap (Jan–Jun)'} ${tahunAjaran}`, thead, tbody, me);
   }
   return (
@@ -1245,11 +1261,12 @@ function NilaiPage() {
               <label>Mata Pelajaran<select value={mapel} onChange={(e) => jagaDirty(() => setMapel(e.target.value))}><option value="">Pilih mata pelajaran</option>{mapelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
               <label>Semester<select value={semester} onChange={(e) => jagaDirty(() => setSemester(e.target.value))}><option value="ganjil">Ganjil (Juli–Desember)</option><option value="genap">Genap (Januari–Juni)</option></select></label>
               <label>Tahun Ajaran<select value={tahunAjaran} onChange={(e) => jagaDirty(() => setTahunAjaran(e.target.value))}>{taOptions.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+              <label>KKM {mapel ? `(${mapel})` : ''}<input type="number" min={0} max={100} inputMode="numeric" defaultValue={kkm} key={`${mapel}|${kkm}`} disabled={!mapel} onBlur={(e) => simpanKkm(e.target.value)} onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }} /></label>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
               <button className="primary compact" onClick={simpanGrid} disabled={busy || !siswaGrid.length}><Save size={17} /> {busy ? 'Menyimpan…' : 'Simpan Nilai'}</button>
             </div>
-            <p className="muted" style={{ marginTop: 10 }}>Isi angka 0–100 di tiap kolom: <b>Harian 1–8, PR 1–4, Tugas 1–4, Projek 1–2, Portofolio 1–2, Sumatif 1–4, STS, SAS</b>. Sel kosong berarti belum ada nilai. Nilai semester ganjil dan genap tersimpan terpisah. Nama siswa tetap terlihat saat tabel digeser ke samping.</p>
+            <p className="muted" style={{ marginTop: 10 }}>Isi angka 0–100 di tiap kolom: <b>Harian 1–8, PR 1–4, Tugas 1–4, Projek 1–2, Portofolio 1–2, Sumatif 1–4, STS, SAS</b>. Sel kosong berarti belum ada nilai. Nilai <b>di bawah KKM otomatis berwarna merah</b> — itu yang perlu remedial. Nilai semester ganjil dan genap tersimpan terpisah. Nama siswa tetap terlihat saat tabel digeser ke samping.</p>
           </Neo>
           {(!kelas || !mapel) && <Neo><p className="muted">Pilih kelas dan mata pelajaran dulu, lalu tabel nilai akan muncul.</p></Neo>}
           {kelas && mapel && !siswaGrid.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}. Tambahkan dulu di menu Data Siswa.</p></Neo>}
@@ -1270,11 +1287,15 @@ function NilaiPage() {
                     <tr key={s.id}>
                       <td className="noCol">{i + 1}</td>
                       <td className="namaCol"><b>{s.nama}</b><small>NIS {s.nis}</small></td>
-                      {kolom.map((k) => (
-                        <td key={`${k.jenis}|${k.urutan}`}>
-                          <input type="number" min={0} max={100} inputMode="numeric" className="skorSel" placeholder="–" value={grid[`${s.id}|${k.jenis}|${k.urutan}`] ?? ''} onChange={(e) => setCell(s.id, k.jenis, k.urutan, e.target.value)} />
-                        </td>
-                      ))}
+                      {kolom.map((k) => {
+                        const v = grid[`${s.id}|${k.jenis}|${k.urutan}`] ?? '';
+                        const kurang = v !== '' && Number(v) < kkm;
+                        return (
+                          <td key={`${k.jenis}|${k.urutan}`}>
+                            <input type="number" min={0} max={100} inputMode="numeric" className={`skorSel${kurang ? ' kurang' : ''}`} placeholder="–" value={v} onChange={(e) => setCell(s.id, k.jenis, k.urutan, e.target.value)} />
+                          </td>
+                        );
+                      })}
                     </tr>
                   ))}
                 </tbody>
@@ -1298,7 +1319,12 @@ function NilaiPage() {
             </div>
             <p className="muted" style={{ marginTop: 10 }}>Tombol salin menyalin tabel sebagai teks bertab — tempel langsung ke spreadsheet atau aplikasi rapor.</p>
           </Neo>
-          {rekap.length > 0 && <Neo><div className="overflow-x-auto"><table className="w-full text-left text-[11px]"><thead className="bg-slate-50 text-slate-400 font-black uppercase"><tr><th className="p-3">Siswa</th><th className="p-3">Mapel</th><th className="p-3 text-center">PR</th><th className="p-3 text-center">HRN</th><th className="p-3 text-center">TGS</th><th className="p-3 text-center">PRJ</th><th className="p-3 text-center">PFT</th><th className="p-3 text-center">SUM</th><th className="p-3 text-center">STS</th><th className="p-3 text-center">SAS</th><th className="p-3 text-center">AVG</th></tr></thead><tbody className="divide-y">{rekap.map((r) => <tr key={r.siswa_id + r.mapel}><td className="p-3 font-black text-slate-800">{r.nama}</td><td className="p-3 font-bold uppercase text-slate-400">{r.mapel}</td><td className="p-3 text-center font-bold">{r.PR}</td><td className="p-3 text-center font-bold">{r.Harian}</td><td className="p-3 text-center font-bold">{r.Tugas}</td><td className="p-3 text-center font-bold">{r.Projek}</td><td className="p-3 text-center font-bold">{r.Portofolio}</td><td className="p-3 text-center font-bold">{r.Sumatif}</td><td className="p-3 text-center font-bold">{r.STS}</td><td className="p-3 text-center font-bold">{r.SAS}</td><td className="p-3 text-center font-black text-blue-600 bg-slate-50">{r.AVG}</td></tr>)}</tbody></table></div></Neo>}
+          {rekap.length > 0 && <Neo>
+            <p className="muted" style={{ marginBottom: 10 }}>
+              {(() => { const belum = rekap.filter((r) => r.AVG > 0 && r.AVG < (kkmMap[r.mapel] ?? 75)).length; return belum ? <><b style={{ color: '#b02a35' }}>{belum} dari {rekap.length} belum mencapai KKM</b> — perlu remedial. Angka merah di bawah KKM mapelnya.</> : <>Semua sudah mencapai KKM. Angka merah berarti di bawah KKM mapelnya.</>; })()}
+            </p>
+            <div className="overflow-x-auto"><table className="w-full text-left text-[11px]"><thead className="bg-slate-50 text-slate-400 font-black uppercase"><tr><th className="p-3">Siswa</th><th className="p-3">Mapel</th><th className="p-3 text-center">PR</th><th className="p-3 text-center">HRN</th><th className="p-3 text-center">TGS</th><th className="p-3 text-center">PRJ</th><th className="p-3 text-center">PFT</th><th className="p-3 text-center">SUM</th><th className="p-3 text-center">STS</th><th className="p-3 text-center">SAS</th><th className="p-3 text-center">AVG</th><th className="p-3 text-center">Ket.</th></tr></thead><tbody className="divide-y">{rekap.map((r) => { const kk = kkmMap[r.mapel] ?? 75; const merah = (v: number) => v > 0 && v < kk ? { color: '#b02a35' } : undefined; return <tr key={r.siswa_id + r.mapel}><td className="p-3 font-black text-slate-800">{r.nama}</td><td className="p-3 font-bold uppercase text-slate-400">{r.mapel}</td><td className="p-3 text-center font-bold" style={merah(r.PR)}>{r.PR}</td><td className="p-3 text-center font-bold" style={merah(r.Harian)}>{r.Harian}</td><td className="p-3 text-center font-bold" style={merah(r.Tugas)}>{r.Tugas}</td><td className="p-3 text-center font-bold" style={merah(r.Projek)}>{r.Projek}</td><td className="p-3 text-center font-bold" style={merah(r.Portofolio)}>{r.Portofolio}</td><td className="p-3 text-center font-bold" style={merah(r.Sumatif)}>{r.Sumatif}</td><td className="p-3 text-center font-bold" style={merah(r.STS)}>{r.STS}</td><td className="p-3 text-center font-bold" style={merah(r.SAS)}>{r.SAS}</td><td className="p-3 text-center font-black text-blue-600 bg-slate-50" style={merah(r.AVG)}>{r.AVG}</td><td className="p-3 text-center">{r.AVG === 0 ? <span className="muted">–</span> : r.AVG >= kk ? <span className="badgeTuntas">Tuntas</span> : <span className="badgeBelum">Belum Tuntas</span>}</td></tr>; })}</tbody></table></div>
+          </Neo>}
         </>}
       </>}
     </AkademikShell>

@@ -259,6 +259,29 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_nilai_grid ON nilai(user_id, siswa_id, map
 
 Kalau muncul pesan "duplicate column name", kolom itu sudah ada — lanjutkan saja ke baris berikutnya. File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles.css`, dan migrasi baru `migrations/0013_nilai_grid.sql`.
 
+### Penanda KKM (nilai di bawah KKM berwarna merah)
+
+Supaya siswa yang belum tuntas langsung kelihatan:
+
+1. Di menu **Nilai → Input Nilai** ada kolom **KKM** untuk mapel yang sedang dipilih. Isi sesuai KKM sekolah (bawaannya 75), lalu pindah kolom — tersimpan otomatis. Beda mapel boleh beda KKM.
+2. Di tabel nilai, **sel di bawah KKM otomatis berwarna merah**. Setelah remedial, ubah angkanya dan tandanya hilang sendiri.
+3. Di **Rekap** ada kolom **Ket.** berisi **Tuntas / Belum Tuntas**, angka rata-rata di bawah KKM berwarna merah, dan ringkasan berapa yang belum mencapai KKM — daftar peserta remedial tinggal dibaca dari situ. Cetak Rekap juga memuat kolom Ket.
+
+Pengaturan KKM butuh tabel baru — jalankan migrasi **0014** sekali di D1 Console, tempel SQL bersih ini saja:
+
+```sql
+CREATE TABLE IF NOT EXISTS kkm_mapel (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mapel TEXT NOT NULL,
+  kkm INTEGER NOT NULL DEFAULT 75,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(user_id, mapel)
+);
+```
+
+Tanpa migrasi 0014, penanda merah tetap bekerja dengan KKM bawaan 75 — hanya mengubah KKM-nya yang belum bisa disimpan. File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles.css`, dan migrasi baru `migrations/0014_kkm.sql`.
+
 ### Impor Data Siswa dari Excel
 
 Di halaman **Data Siswa**, di bawah form tambah manual, ada kartu **Impor dari Excel**:
