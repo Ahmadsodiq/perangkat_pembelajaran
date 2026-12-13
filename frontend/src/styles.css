@@ -222,6 +222,10 @@ textarea{resize:vertical;line-height:1.6}
   .content{margin-left:0;padding:74px 20px 30px}
   .top h1{font-size:26px}.hero{min-height:0}.hero h2{font-size:27px}.heroShape{display:none}
   .stats{grid-template-columns:repeat(2,1fr)}.stats .neo:last-child{grid-column:span 2}.grid2{grid-template-columns:1fr}.docs{grid-template-columns:repeat(2,1fr)}
+  /* Form di HP: jarak antar isian dirapatkan (margin label + gap grid
+     sebelumnya bertumpuk jadi terlalu jauh). */
+  .grid2{gap:0}
+  .login label,.formCard label,.profileCard label{margin:9px 0}
 }
 @media(max-width:580px){
   .content{padding:68px 15px 30px}.neo{border-radius:20px;padding:19px;box-shadow:0 8px 22px rgba(28,55,45,.09)}
