@@ -1070,6 +1070,7 @@ function AbsenPage() {
             <div className="gridAbsenWrap">
               <table className="gridAbsen">
                 <thead><tr>
+                  <th className="noCol">No</th>
                   <th className="namaCol">Nama Siswa</th>
                   {dates.map((d) => (
                     <th key={d.tgl} className={libur.has(d.tgl) ? 'libur' : ''} onClick={() => setLiburDates([d.tgl], !libur.has(d.tgl))} title="Klik untuk tandai/batalkan hari libur">
@@ -1078,8 +1079,9 @@ function AbsenPage() {
                   ))}
                 </tr></thead>
                 <tbody>
-                  {siswaGrid.map((s) => (
+                  {siswaGrid.map((s, i) => (
                     <tr key={s.id}>
+                      <td className="noCol">{i + 1}</td>
                       <td className="namaCol"><b>{s.nama}</b><small>NIS {s.nis}</small></td>
                       {dates.map((d) => {
                         const isLibur = libur.has(d.tgl);
