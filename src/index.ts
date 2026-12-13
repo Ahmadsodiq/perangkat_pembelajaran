@@ -857,8 +857,94 @@ app.post('/api/absen', async (c) => {
   return c.json({ success: true, disimpan: items.length });
 });
 
+// --- Absensi bulanan (grid satu bulan) ---
+// GET /api/absen/bulan?kelas=1B&tahun=2026&bulan=12 — siswa kelas itu,
+// semua absensi bulan itu, dan daftar tanggal hari libur bulan itu.
+app.get('/api/absen/bulan', async (c) => {
+  try {
+    const kelas = c.req.query('kelas') || '';
+    const tahun = Number(c.req.query('tahun'));
+    const bulan = Number(c.req.query('bulan'));
+    if (!kelas || !tahun || bulan < 1 || bulan > 12) return err(c, 400, 'VALIDATION_ERROR');
+    const ym = `${tahun}-${String(bulan).padStart(2, '0')}`;
+    const s = await c.env.DB.prepare('SELECT id,nis,nama,jk FROM siswa WHERE user_id=? AND kelas=? ORDER BY nama ASC').bind(c.get('userId'), kelas).all();
+    const a = await c.env.DB.prepare('SELECT siswa_id,tanggal,status FROM absensi WHERE user_id=? AND kelas=? AND substr(tanggal,1,7)=?').bind(c.get('userId'), kelas, ym).all();
+    let libur: string[] = [];
+    try {
+      const l = await c.env.DB.prepare('SELECT tanggal FROM hari_libur WHERE user_id=? AND substr(tanggal,1,7)=? ORDER BY tanggal ASC').bind(c.get('userId'), ym).all();
+      libur = (l.results || []).map((x: any) => x.tanggal);
+    } catch (e) {
+      // Tabel hari_libur belum ada (migrasi 0012 belum dijalankan):
+      // grid tetap tampil, hanya tanpa tanda libur.
+      if (!akademikTablesMissing(e)) throw e;
+    }
+    return c.json({ siswa: s.results || [], absensi: a.results || [], libur });
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+});
+
+// Simpan grid absensi satu bulan: {kelas, items:[{siswa_id,tanggal,status}]}.
+// Status kosong ('') berarti sel dikosongkan -> baris absensi dihapus.
+app.post('/api/absen/bulan', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const items = Array.isArray(b.items) ? b.items : [];
+  if (!kelas || !items.length || items.length > 1500) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const s = await c.env.DB.prepare('SELECT id,nama FROM siswa WHERE user_id=? AND kelas=?').bind(c.get('userId'), kelas).all();
+    const namaSiswa: any = {};
+    (s.results || []).forEach((x: any) => { namaSiswa[x.id] = x.nama; });
+    const stmts: any[] = [];
+    for (const it of items) {
+      const sid = String(it.siswa_id || '');
+      const tanggal = String(it.tanggal || '').trim();
+      const st = String(it.status || '').toUpperCase();
+      if (!namaSiswa[sid] || !TGL_RE.test(tanggal)) continue;
+      if (STATUS_ABSEN.includes(st)) {
+        stmts.push(c.env.DB.prepare(
+          `INSERT INTO absensi(id,user_id,siswa_id,siswa_nama,kelas,tanggal,bulan,status)
+           VALUES(?,?,?,?,?,?,?,?)
+           ON CONFLICT(user_id,siswa_id,tanggal) DO UPDATE SET status=excluded.status`,
+        ).bind(crypto.randomUUID(), c.get('userId'), sid, namaSiswa[sid], kelas, tanggal, Number(tanggal.substring(5, 7)), st));
+      } else if (st === '') {
+        stmts.push(c.env.DB.prepare('DELETE FROM absensi WHERE user_id=? AND siswa_id=? AND tanggal=?').bind(c.get('userId'), sid, tanggal));
+      }
+    }
+    for (let i = 0; i < stmts.length; i += 200) {
+      await c.env.DB.batch(stmts.slice(i, i + 200));
+    }
+    return c.json({ success: true, disimpan: stmts.length });
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+});
+
+// Tandai/batalkan hari libur: {tanggals:['2026-12-25',...], aktif:true|false}.
+// Butuh tabel hari_libur (migrasi 0012).
+app.post('/api/absen/libur', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const tanggals = Array.isArray(b.tanggals) ? b.tanggals.map((t: any) => String(t || '').trim()).filter((t: string) => TGL_RE.test(t)) : [];
+  if (!tanggals.length || tanggals.length > 62) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const stmts = tanggals.map((t: string) => b.aktif
+      ? c.env.DB.prepare('INSERT OR IGNORE INTO hari_libur(id,user_id,tanggal) VALUES(?,?,?)').bind(crypto.randomUUID(), c.get('userId'), t)
+      : c.env.DB.prepare('DELETE FROM hari_libur WHERE user_id=? AND tanggal=?').bind(c.get('userId'), t));
+    await c.env.DB.batch(stmts);
+    return c.json({ success: true });
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'LIBUR_BELUM_SIAP');
+    throw e;
+  }
+});
+
 // Rekap absen per siswa: H/S/I/A, total, persen hadir.
 // ?kelas=1A&bulan=12 (angka 1-12) atau &semester=ganjil|genap.
+// Tanggal yang ditandai hari libur tidak ikut dihitung.
 app.get('/api/absen/rekap', async (c) => {
   try {
     const kelas = c.req.query('kelas') || '';
@@ -870,7 +956,16 @@ app.get('/api/absen/rekap', async (c) => {
     if (bulan) { sql += ' AND bulan=?'; args.push(Number(bulan)); }
     else if (semester === 'ganjil') { sql += ' AND bulan BETWEEN 1 AND 6'; }
     else if (semester === 'genap') { sql += ' AND bulan BETWEEN 7 AND 12'; }
-    const r = await c.env.DB.prepare(sql).bind(...args).all();
+    let r: any;
+    try {
+      // Hari libur tidak ikut dihitung di rekap.
+      r = await c.env.DB.prepare(sql + ' AND tanggal NOT IN (SELECT tanggal FROM hari_libur WHERE user_id=?)').bind(...args, c.get('userId')).all();
+    } catch (e) {
+      // Tabel hari_libur belum ada (migrasi 0012 belum dijalankan):
+      // rekap tetap jalan tanpa pengecualian libur.
+      if (!akademikTablesMissing(e)) throw e;
+      r = await c.env.DB.prepare(sql).bind(...args).all();
+    }
     const sum: any = {};
     (r.results || []).forEach((a: any) => {
       if (!sum[a.siswa_id]) sum[a.siswa_id] = { siswa_id: a.siswa_id, nama: a.siswa_nama, H: 0, S: 0, I: 0, A: 0, total: 0 };

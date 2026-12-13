@@ -906,6 +906,7 @@ function escHtml(v: any) {
   return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+const HARI = ['Mg', 'Sn', 'Sl', 'Rb', 'Km', 'Jm', 'Sb'];
 // Daftar mapel untuk dropdown Nilai (Kelas 1 Fase A + mapel umum SD/MI).
 const MAPEL_LIST = ['Bahasa Indonesia', 'Matematika', 'Pendidikan Pancasila', 'Pendidikan Agama Islam', 'PJOK', 'Seni Rupa', 'Muatan Lokal Bahasa Jawa', 'Bahasa Inggris'];
 // Pilihan dropdown Kelas: dari kelas yang sudah ada di Data Siswa;
@@ -937,8 +938,13 @@ function cetakLaporanJendela(judul: string, sub: string, thead: string, tbody: s
 function AbsenPage() {
   const [tab, setTab] = useState<'input' | 'rekap'>('input');
   const [kelas, setKelas] = useState('');
-  const [tanggal, setTanggal] = useState(new Date().toISOString().split('T')[0]);
-  const [rows, setRows] = useState<Any[]>([]);
+  const now = new Date();
+  const [bulanTahun, setBulanTahun] = useState(`${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`);
+  const [siswaGrid, setSiswaGrid] = useState<Any[]>([]);
+  const [grid, setGrid] = useState<Record<string, string>>({});
+  const [libur, setLibur] = useState<Set<string>>(new Set());
+  const [dirty, setDirty] = useState(false);
+  const [loadedKey, setLoadedKey] = useState('');
   const [rekap, setRekap] = useState<Any[]>([]);
   const [bulan, setBulan] = useState('');
   const [err, setErr] = useState('');
@@ -947,9 +953,85 @@ function AbsenPage() {
   const [busy, setBusy] = useState(false);
   const me: Any = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
   function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
-  function loadInput() {
-    if (!kelas) return;
-    api(`/api/absen?kelas=${encodeURIComponent(kelas)}&tanggal=${tanggal}`).then((j) => setRows(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+
+  // Tanggal-tanggal dalam bulan yang dipilih.
+  const [thn, bln] = bulanTahun.split('-').map(Number);
+  const dates = Array.from({ length: new Date(thn, bln, 0).getDate() }, (_, i) => {
+    const hari = i + 1;
+    return { hari, tgl: `${thn}-${String(bln).padStart(2, '0')}-${String(hari).padStart(2, '0')}`, dow: new Date(thn, bln - 1, hari).getDay() };
+  });
+
+  async function loadBulan() {
+    if (!kelas || !bulanTahun) return;
+    try {
+      const j = await api(`/api/absen/bulan?kelas=${encodeURIComponent(kelas)}&tahun=${thn}&bulan=${bln}`);
+      setSiswaGrid(j.siswa || []);
+      const g: Record<string, string> = {};
+      (j.absensi || []).forEach((a: Any) => { g[`${a.siswa_id}|${a.tanggal}`] = a.status; });
+      setGrid(g);
+      setLibur(new Set<string>(j.libur || []));
+      setDirty(false);
+    } catch (e: any) { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); }
+  }
+  // Muat grid otomatis saat kelas/bulan berubah (klik bulan -> tanggal muncul).
+  useEffect(() => {
+    const key = `${kelas}|${bulanTahun}`;
+    if (tab === 'input' && kelas && key !== loadedKey) { setLoadedKey(key); loadBulan(); }
+  }, [kelas, bulanTahun, tab]);
+
+  function gantiKelas(v: string) {
+    if (dirty && !confirm('Ada perubahan absensi yang belum disimpan. Pindah kelas?')) return;
+    setKelas(v);
+  }
+  function gantiBulan(v: string) {
+    if (!v) return;
+    if (dirty && !confirm('Ada perubahan absensi yang belum disimpan. Pindah bulan?')) return;
+    setBulanTahun(v);
+  }
+  function setCell(sid: string, tgl: string, v: string) {
+    setGrid((g) => ({ ...g, [`${sid}|${tgl}`]: v }));
+    setDirty(true);
+  }
+  // Hadir Semua: isi sel yang masih kosong dengan H (S/I/A tidak ditimpa,
+  // tanggal libur dilewati).
+  function hadirSemua() {
+    const g = { ...grid };
+    let n = 0;
+    siswaGrid.forEach((s) => dates.forEach((d) => {
+      const key = `${s.id}|${d.tgl}`;
+      if (!libur.has(d.tgl) && !g[key]) { g[key] = 'H'; n++; }
+    }));
+    setGrid(g);
+    if (n) { setDirty(true); say(`${n} sel kosong diisi Hadir. Jangan lupa klik Simpan.`); }
+    else say('Semua sel sudah terisi.');
+  }
+  async function setLiburDates(tanggals: string[], aktif: boolean) {
+    try {
+      await api('/api/absen/libur', { method: 'POST', body: JSON.stringify({ tanggals, aktif }) });
+      setLibur((prev) => { const s = new Set(prev); tanggals.forEach((t) => aktif ? s.add(t) : s.delete(t)); return s; });
+      say(aktif ? 'Tanggal ditandai hari libur.' : 'Tanda hari libur dibatalkan.');
+    } catch (e: any) {
+      if (e.message === 'LIBUR_BELUM_SIAP') setErr('Fitur hari libur butuh migrasi 0012. Jalankan SQL migrasi 0012 di D1 Console dulu.');
+      else setErr(e.message);
+    }
+  }
+  function tandaiMingguLibur() {
+    const minggu = dates.filter((d) => d.dow === 0 && !libur.has(d.tgl)).map((d) => d.tgl);
+    if (!minggu.length) { say('Semua hari Minggu bulan ini sudah ditandai libur.'); return; }
+    setLiburDates(minggu, true);
+  }
+  async function simpanBulan() {
+    if (!siswaGrid.length) return;
+    setBusy(true); setErr('');
+    const items: Any[] = [];
+    siswaGrid.forEach((s) => dates.forEach((d) => {
+      if (libur.has(d.tgl)) return;
+      items.push({ siswa_id: s.id, tanggal: d.tgl, status: grid[`${s.id}|${d.tgl}`] || '' });
+    }));
+    try {
+      await api('/api/absen/bulan', { method: 'POST', body: JSON.stringify({ kelas, items }) });
+      setDirty(false); say('Absensi bulan ini tersimpan.');
+    } catch (e: any) { setErr(e.message); } finally { setBusy(false); }
   }
   function loadRekap() {
     if (!kelas) return;
@@ -962,40 +1044,63 @@ function AbsenPage() {
     const tbody = rekap.map((r, i) => `<tr><td>${i + 1}</td><td>${escHtml(r.nama)}</td><td class="num">${r.H}</td><td class="num">${r.S}</td><td class="num">${r.I}</td><td class="num">${r.A}</td><td class="num">${r.total}</td><td class="num">${r.persen}%</td></tr>`).join('');
     cetakLaporanJendela('Rekap Absensi', `Kelas ${kelas} • ${periode}`, thead, tbody, me);
   }
-  async function simpan() {
-    setBusy(true); setErr('');
-    try { await api('/api/absen', { method: 'POST', body: JSON.stringify({ kelas, tanggal, items: rows.map((r) => ({ siswa_id: r.id, status: r.status || 'H' })) }) }); say('Absensi tersimpan.'); }
-    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
-  }
   return (
-    <AkademikShell title="Absensi" sub="Absen harian per kelas: Hadir, Sakit, Izin, Alpa." err={err} toast={toast}>
+    <AkademikShell title="Absensi" sub="Absen bulanan per kelas: pilih bulan, isi H/S/I/A per tanggal." err={err} toast={toast}>
       {notReady ? <AkademikNotReady /> : <>
         <div className="waliTabs">
-          <button className={tab === 'input' ? 'active' : ''} onClick={() => setTab('input')}>Input Absen</button>
+          <button className={tab === 'input' ? 'active' : ''} onClick={() => setTab('input')}>Input Bulanan</button>
           <button className={tab === 'rekap' ? 'active' : ''} onClick={() => { setTab('rekap'); loadRekap(); }}>Rekap &amp; Cetak</button>
         </div>
         {tab === 'input' && <>
           <Neo className="formCard">
             <div className="grid2">
-              <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
-              <label>Tanggal<input type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)} /></label>
+              <label>Kelas<KelasSelect value={kelas} onChange={gantiKelas} /></label>
+              <label>Bulan<input type="month" value={bulanTahun} onChange={(e) => gantiBulan(e.target.value)} /></label>
             </div>
-            <button className="primary" onClick={loadInput} disabled={!kelas}>Tampilkan Siswa</button>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+              <button className="primary compact" onClick={hadirSemua} disabled={!siswaGrid.length}><CheckCircle size={17} /> Hadir Semua</button>
+              <button className="primary compact" onClick={tandaiMingguLibur} disabled={!siswaGrid.length}>Tandai Minggu Libur</button>
+              <button className="primary compact" onClick={simpanBulan} disabled={busy || !siswaGrid.length}><Save size={17} /> {busy ? 'Menyimpan…' : 'Simpan Absensi'}</button>
+            </div>
+            <p className="muted" style={{ marginTop: 10 }}>Klik tanggal di kepala tabel untuk menandai/membatalkan <b>hari libur</b>. <b>Hadir Semua</b> mengisi sel yang masih kosong (tidak menimpa S/I/A). H = Hadir, S = Sakit, I = Izin, A = Alpa. Nama siswa tetap terlihat saat tabel digeser ke samping.</p>
           </Neo>
-          {rows.length > 0 && <>
-            <div className="adminList">
-              {rows.map((r) => (
-                <Neo key={r.id} className="adminRow">
-                  <div className="adminInfo"><b>{r.nama}</b><span>NIS {r.nis}</span></div>
-                  <div className="absRadios">{(['H', 'S', 'I', 'A'] as const).map((s) => (
-                    <label key={s} className={r.status === s ? 'on' : ''}><input type="radio" name={`st-${r.id}`} checked={r.status === s} onChange={() => setRows(rows.map((x) => x.id === r.id ? { ...x, status: s } : x))} />{s}</label>
-                  ))}</div>
-                </Neo>
-              ))}
+          {!kelas && <Neo><p className="muted">Pilih kelas dulu, lalu tabel absensi satu bulan akan muncul.</p></Neo>}
+          {kelas && !siswaGrid.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}. Tambahkan dulu di menu Data Siswa.</p></Neo>}
+          {siswaGrid.length > 0 && <Neo>
+            <div className="gridAbsenWrap">
+              <table className="gridAbsen">
+                <thead><tr>
+                  <th className="namaCol">Nama Siswa</th>
+                  {dates.map((d) => (
+                    <th key={d.tgl} className={libur.has(d.tgl) ? 'libur' : ''} onClick={() => setLiburDates([d.tgl], !libur.has(d.tgl))} title="Klik untuk tandai/batalkan hari libur">
+                      {d.hari}<small>{HARI[d.dow]}</small>
+                    </th>
+                  ))}
+                </tr></thead>
+                <tbody>
+                  {siswaGrid.map((s) => (
+                    <tr key={s.id}>
+                      <td className="namaCol"><b>{s.nama}</b><small>NIS {s.nis}</small></td>
+                      {dates.map((d) => {
+                        const isLibur = libur.has(d.tgl);
+                        const v = grid[`${s.id}|${d.tgl}`] || '';
+                        return (
+                          <td key={d.tgl} className={isLibur ? 'libur' : ''}>
+                            {isLibur ? <span className="liburMark">—</span> : (
+                              <select className={`absSel ${v.toLowerCase()}`} value={v} onChange={(e) => setCell(s.id, d.tgl, e.target.value)}>
+                                <option value="">–</option><option value="H">H</option><option value="S">S</option><option value="I">I</option><option value="A">A</option>
+                              </select>
+                            )}
+                          </td>
+                        );
+                      })}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            <button className="primary" onClick={simpan} disabled={busy} style={{ marginTop: 16 }}><Save size={17} /> {busy ? 'Menyimpan…' : 'Simpan Absensi'}</button>
-          </>}
-          {kelas && !rows.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}. Tambahkan dulu di menu Data Siswa.</p></Neo>}
+            {dirty && <p className="muted" style={{ marginTop: 10 }}>Ada perubahan yang belum disimpan — klik <b>Simpan Absensi</b>.</p>}
+          </Neo>}
         </>}
         {tab === 'rekap' && <>
           <Neo className="formCard">

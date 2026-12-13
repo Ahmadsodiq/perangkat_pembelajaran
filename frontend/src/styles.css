@@ -112,6 +112,23 @@ textarea{resize:vertical;line-height:1.6}
 .absRadios label{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;border:1px solid #e6e2f5;font-weight:800;color:#55536a;cursor:pointer}
 .absRadios label.on{background:var(--purple);color:#fff;border-color:var(--purple)}
 .absRadios input{position:absolute;opacity:0;pointer-events:none}
+/* Grid absensi bulanan: nama siswa menempel di kiri (sticky) saat
+   tabel digeser ke samping, kepala tanggal menempel di atas. */
+.gridAbsenWrap{overflow:auto;max-height:72vh;border-radius:16px}
+.gridAbsen{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%}
+.gridAbsen th,.gridAbsen td{border-bottom:1px solid #e6ece7;padding:6px 4px;text-align:center;font-size:12px}
+.gridAbsen thead th{position:sticky;top:0;z-index:2;background:#f2f6f3;font-weight:800;cursor:pointer;user-select:none}
+.gridAbsen thead th small{display:block;font-size:10px;color:var(--muted);font-weight:700}
+.gridAbsen .namaCol{position:sticky;left:0;z-index:1;background:#fff;text-align:left;min-width:170px;max-width:210px;padding-left:12px;box-shadow:6px 0 10px rgba(28,55,45,.06)}
+.gridAbsen thead th.namaCol{z-index:3;background:#f2f6f3;cursor:default}
+.gridAbsen .namaCol small{display:block;color:var(--muted);font-size:11px}
+.gridAbsen td.libur,.gridAbsen th.libur{background:#eef1ee;color:#9aa79d}
+.liburMark{color:#b7c2b9;font-weight:800}
+.absSel{width:52px;padding:7px 4px;border-radius:10px;border:1px solid #dde6df;background:#fff;font-weight:800;text-align:center;box-shadow:none}
+.absSel.h{background:#e2f5ec;color:#0d7a52;border-color:#bfe6d2}
+.absSel.s{background:#fdf3d7;color:#9a6b00;border-color:#f0dfa8}
+.absSel.i{background:#e3edfd;color:#2456a6;border-color:#c3d5f5}
+.absSel.a{background:#ffe4e6;color:#b02a35;border-color:#f5c2c7}
 .skorInput{width:96px;padding:12px 14px;border:1px solid #e6e2f5;border-radius:14px;font-weight:800;text-align:center;outline:none;background:#f8f7fd}
 .skorInput:focus{border-color:var(--purple);box-shadow:0 0 0 4px rgba(68,53,141,.1)}
 .grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:22px}

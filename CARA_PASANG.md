@@ -210,6 +210,32 @@ Tidak ada migrasi baru untuk ini — cukup upload `frontend/src/main.tsx` yang b
 
 Dropdown Kelas yang sama sekarang juga ada di menu **Absensi** (tab Input dan Rekap), **Jurnal** (form tulis jurnal dan filter), dan **Data Siswa**. Khusus form tambah siswa, Kelas berupa dropdown saran: pilih dari daftar, atau tetap bisa mengetik kelas baru yang belum ada (mis. kelas 2A) — supaya siswa di kelas baru tetap bisa ditambahkan. Isian Kelas di menu Wali Kelas sengaja tetap ketik manual, supaya kelas perwalian bisa ditambahkan sebelum siswanya diisi.
 
+### Input Absensi jadi grid satu bulan
+
+Menu **Absensi → Input Bulanan** berubah format:
+
+1. Pilih **Kelas**, lalu klik **Bulan** — tanggal-tanggal dalam satu bulan langsung muncul sebagai kolom tabel (1–31, lengkap dengan nama harinya).
+2. Setiap sel per siswa per tanggal adalah **dropdown H / S / I / A** (Hadir, Sakit, Izin, Alpa), berwarna sesuai statusnya. Sel yang dikosongkan berarti belum diabsen.
+3. **Hadir Semua** mengisi semua sel yang masih kosong dengan H — status S/I/A yang sudah diisi tidak ditimpa, tanggal libur dilewati. Tinggal ubah yang pengecualian, lalu **Simpan Absensi**.
+4. **Hari libur:** klik tanggal di kepala tabel untuk menandai/membatalkan hari libur, atau klik **Tandai Minggu Libur** untuk menandai semua hari Minggu bulan itu sekaligus. Kolom libur berwarna abu-abu, tidak bisa diisi, dan tidak ikut dihitung di Rekap.
+5. **Nama siswa tetap terlihat** di kiri saat tabel digeser ke samping, dan kepala tanggal tetap terlihat saat digeser ke bawah.
+
+Fitur hari libur butuh tabel baru — jalankan migrasi **0012** sekali di D1 Console. Tempel SQL bersih ini saja, **tanpa baris komentar**:
+
+```sql
+CREATE TABLE IF NOT EXISTS hari_libur (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  tanggal TEXT NOT NULL,
+  keterangan TEXT,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(user_id, tanggal)
+);
+CREATE INDEX IF NOT EXISTS idx_hari_libur_user ON hari_libur(user_id, tanggal);
+```
+
+Tanpa migrasi 0012, grid absensi tetap bisa dipakai — hanya fitur hari liburnya yang belum aktif. File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles.css`, dan migrasi baru `migrations/0012_hari_libur.sql`.
+
 ### Impor Data Siswa dari Excel
 
 Di halaman **Data Siswa**, di bawah form tambah manual, ada kartu **Impor dari Excel**:
