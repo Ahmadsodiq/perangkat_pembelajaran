@@ -208,6 +208,8 @@ Di menu **Nilai** (tab Input Nilai dan tab Rekap), isian **Kelas** dan **Mata Pe
 
 Tidak ada migrasi baru untuk ini — cukup upload `frontend/src/main.tsx` yang baru, lalu deploy.
 
+Dropdown Kelas yang sama sekarang juga ada di menu **Absensi** (tab Input dan Rekap), **Jurnal** (form tulis jurnal dan filter), dan **Data Siswa**. Khusus form tambah siswa, Kelas berupa dropdown saran: pilih dari daftar, atau tetap bisa mengetik kelas baru yang belum ada (mis. kelas 2A) — supaya siswa di kelas baru tetap bisa ditambahkan. Isian Kelas di menu Wali Kelas sengaja tetap ketik manual, supaya kelas perwalian bisa ditambahkan sebelum siswanya diisi.
+
 ### Impor Data Siswa dari Excel
 
 Di halaman **Data Siswa**, di bawah form tambah manual, ada kartu **Impor dari Excel**:

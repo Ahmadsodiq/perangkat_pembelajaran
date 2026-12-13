@@ -761,6 +761,9 @@ function SiswaPage() {
   useEffect(() => { load(''); }, []);
   function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
   const daftarKelas = [...new Set(list.map((s) => s.kelas))];
+  // Saran dropdown Kelas di form tambah siswa: kelas yang sudah ada +
+  // pilihan bawaan. Tetap bisa mengetik kelas baru yang belum ada.
+  const kelasSaran = [...new Set([...daftarKelas, '1A', '1B', '1C', '1D', '1E', '1F'])];
   async function tambah(e: React.FormEvent) {
     e.preventDefault(); setErr('');
     try { await api('/api/siswa', { method: 'POST', body: JSON.stringify(f) }); setF({ ...f, nis: '', nama: '' }); load(); say('Siswa ditambahkan.'); }
@@ -854,7 +857,8 @@ function SiswaPage() {
             <label>NIS<input required value={f.nis} onChange={(e) => setF({ ...f, nis: e.target.value })} /></label>
             <label>Nama lengkap<input required value={f.nama} onChange={(e) => setF({ ...f, nama: e.target.value })} /></label>
             <label>Jenis kelamin<select value={f.jk} onChange={(e) => setF({ ...f, jk: e.target.value })}><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></label>
-            <label>Kelas<input required value={f.kelas} onChange={(e) => setF({ ...f, kelas: e.target.value })} placeholder="Contoh: 1A" /></label>
+            <label>Kelas<input required list="saran-kelas" value={f.kelas} onChange={(e) => setF({ ...f, kelas: e.target.value })} placeholder="Pilih dari daftar, atau ketik kelas baru" /></label>
+            <datalist id="saran-kelas">{kelasSaran.map((k) => <option key={k} value={k} />)}</datalist>
             <label>Tahun ajaran<input required value={f.tahun_ajaran} onChange={(e) => setF({ ...f, tahun_ajaran: e.target.value })} /></label>
             <button className="primary">Tambah Siswa</button>
           </form>
@@ -904,6 +908,25 @@ function escHtml(v: any) {
 const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
 // Daftar mapel untuk dropdown Nilai (Kelas 1 Fase A + mapel umum SD/MI).
 const MAPEL_LIST = ['Bahasa Indonesia', 'Matematika', 'Pendidikan Pancasila', 'Pendidikan Agama Islam', 'PJOK', 'Seni Rupa', 'Muatan Lokal Bahasa Jawa', 'Bahasa Inggris'];
+// Pilihan dropdown Kelas: dari kelas yang sudah ada di Data Siswa;
+// kalau Data Siswa masih kosong, pakai pilihan bawaan 1A-1F.
+function useKelasOptions() {
+  const [daftarKelas, setDaftarKelas] = useState<string[]>([]);
+  useEffect(() => {
+    api('/api/siswa').then((j) => setDaftarKelas([...new Set<string>((j.data || []).map((s: Any) => s.kelas))])).catch(() => {});
+  }, []);
+  return daftarKelas.length ? daftarKelas : ['1A', '1B', '1C', '1D', '1E', '1F'];
+}
+function KelasSelect({ value, onChange, semua, required, className, style }: { value: string; onChange: (v: string) => void; semua?: boolean; required?: boolean; className?: string; style?: React.CSSProperties }) {
+  const options = useKelasOptions();
+  const opts = value && !options.includes(value) ? [value, ...options] : options;
+  return (
+    <select value={value} required={required} className={className} style={style} onChange={(e) => onChange(e.target.value)}>
+      <option value="">{semua ? 'Semua kelas' : 'Pilih kelas'}</option>
+      {opts.map((k) => <option key={k} value={k}>{k}</option>)}
+    </select>
+  );
+}
 function cetakLaporanJendela(judul: string, sub: string, thead: string, tbody: string, me: Any) {
   const win = window.open('', '_blank', 'width=900,height=700');
   if (!win) return;
@@ -954,7 +977,7 @@ function AbsenPage() {
         {tab === 'input' && <>
           <Neo className="formCard">
             <div className="grid2">
-              <label>Kelas<input value={kelas} onChange={(e) => setKelas(e.target.value)} placeholder="Contoh: 1A" /></label>
+              <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
               <label>Tanggal<input type="date" value={tanggal} onChange={(e) => setTanggal(e.target.value)} /></label>
             </div>
             <button className="primary" onClick={loadInput} disabled={!kelas}>Tampilkan Siswa</button>
@@ -977,7 +1000,7 @@ function AbsenPage() {
         {tab === 'rekap' && <>
           <Neo className="formCard">
             <div className="grid2">
-              <label>Kelas<input value={kelas} onChange={(e) => setKelas(e.target.value)} placeholder="Contoh: 1A" /></label>
+              <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
               <label>Bulan<select value={bulan} onChange={(e) => setBulan(e.target.value)}><option value="">Semua bulan</option>{['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'].map((b, i) => <option key={b} value={i + 1}>{b}</option>)}</select></label>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -1005,15 +1028,8 @@ function NilaiPage() {
   const [notReady, setNotReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const me: Any = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
-  const [daftarKelas, setDaftarKelas] = useState<string[]>([]);
   function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
   useEffect(() => { if (me.mapel) setMapel(me.mapel); }, []);
-  // Pilihan dropdown Kelas diambil dari kelas yang sudah ada di Data
-  // Siswa; kalau belum ada siswa, pakai pilihan bawaan 1A-1F.
-  useEffect(() => {
-    api('/api/siswa').then((j) => setDaftarKelas([...new Set<string>((j.data || []).map((s: Any) => s.kelas))])).catch(() => {});
-  }, []);
-  const kelasOptions = daftarKelas.length ? daftarKelas : ['1A', '1B', '1C', '1D', '1E', '1F'];
   // Mapel dari profil yang tidak ada di daftar tetap bisa dipilih.
   const mapelOptions = !mapel || MAPEL_LIST.includes(mapel) ? MAPEL_LIST : [mapel, ...MAPEL_LIST];
   function loadInput() {
@@ -1060,7 +1076,7 @@ function NilaiPage() {
         {tab === 'input' && <>
           <Neo className="formCard">
             <div className="grid2">
-              <label>Kelas<select value={kelas} onChange={(e) => setKelas(e.target.value)}><option value="">Pilih kelas</option>{kelasOptions.map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
+              <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
               <label>Mata Pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}><option value="">Pilih mata pelajaran</option>{mapelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
             </div>
             <label>Kategori nilai<select value={jenis} onChange={(e) => setJenis(e.target.value)}>{['Harian', 'PR', 'Tugas', 'Projek', 'Portofolio', 'Sumatif', 'STS', 'SAS'].map((j) => <option key={j}>{j}</option>)}</select></label>
@@ -1082,7 +1098,7 @@ function NilaiPage() {
         {tab === 'rekap' && <>
           <Neo className="formCard">
             <div className="grid2">
-              <label>Kelas<select value={kelas} onChange={(e) => setKelas(e.target.value)}><option value="">Pilih kelas</option>{kelasOptions.map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
+              <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
               <label>Mata Pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}><option value="">Semua mapel</option>{mapelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
@@ -1127,7 +1143,7 @@ function JurnalPage() {
           <h2>Tulis jurnal harian</h2>
           <form onSubmit={tambah}>
             <div className="grid2">
-              <label>Kelas<input required value={f.kelas} onChange={(e) => setF({ ...f, kelas: e.target.value })} placeholder="Contoh: 1A" /></label>
+              <label>Kelas<KelasSelect required value={f.kelas} onChange={(v) => setF({ ...f, kelas: v })} /></label>
               <label>Tanggal<input required type="date" value={f.tanggal} onChange={(e) => setF({ ...f, tanggal: e.target.value })} /></label>
             </div>
             <label>Materi pembelajaran<input required value={f.materi} onChange={(e) => setF({ ...f, materi: e.target.value })} placeholder="Materi hari ini" /></label>
@@ -1137,7 +1153,7 @@ function JurnalPage() {
             <button className="primary">Simpan Jurnal</button>
           </form>
         </Neo>
-        <div className="searchBar"><Search size={18} /><input value={kelas} onChange={(e) => { setKelas(e.target.value); load(e.target.value); }} placeholder="Filter kelas (kosongkan untuk semua)…" /></div>
+        <div className="searchBar"><Search size={18} /><KelasSelect semua value={kelas} onChange={(v) => { setKelas(v); load(v); }} className="form-input-premium" style={{ border: 'none', background: 'transparent' }} /></div>
         <div className="adminList">
           {list.map((j) => (
             <Neo key={j.id} className="adminRow">
