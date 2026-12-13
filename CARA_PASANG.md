@@ -199,6 +199,15 @@ Hasil cetaknya membuka jendela baru dengan kop nama sekolah, judul rekap, tabel,
 
 Tidak ada migrasi baru untuk fitur ini — cukup upload `frontend/src/main.tsx` yang baru, lalu deploy.
 
+### Dropdown Kelas dan Mapel di menu Nilai
+
+Di menu **Nilai** (tab Input Nilai dan tab Rekap), isian **Kelas** dan **Mata Pelajaran** sekarang berupa dropdown, tidak perlu ketik manual:
+
+- **Kelas:** pilihannya diambil dari kelas yang sudah ada di Data Siswa. Kalau Data Siswa masih kosong, pilihannya 1A–1F.
+- **Mata Pelajaran:** Bahasa Indonesia, Matematika, Pendidikan Pancasila, Pendidikan Agama Islam, PJOK, Seni Rupa, Muatan Lokal Bahasa Jawa, Bahasa Inggris. Mapel yang sudah diisi di Profil tetap terpilih otomatis. Di tab Rekap ada pilihan **Semua mapel**.
+
+Tidak ada migrasi baru untuk ini — cukup upload `frontend/src/main.tsx` yang baru, lalu deploy.
+
 ### Impor Data Siswa dari Excel
 
 Di halaman **Data Siswa**, di bawah form tambah manual, ada kartu **Impor dari Excel**:

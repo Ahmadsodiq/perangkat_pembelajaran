@@ -902,6 +902,8 @@ function escHtml(v: any) {
   return String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
 }
 const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+// Daftar mapel untuk dropdown Nilai (Kelas 1 Fase A + mapel umum SD/MI).
+const MAPEL_LIST = ['Bahasa Indonesia', 'Matematika', 'Pendidikan Pancasila', 'Pendidikan Agama Islam', 'PJOK', 'Seni Rupa', 'Muatan Lokal Bahasa Jawa', 'Bahasa Inggris'];
 function cetakLaporanJendela(judul: string, sub: string, thead: string, tbody: string, me: Any) {
   const win = window.open('', '_blank', 'width=900,height=700');
   if (!win) return;
@@ -1003,8 +1005,17 @@ function NilaiPage() {
   const [notReady, setNotReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const me: Any = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
+  const [daftarKelas, setDaftarKelas] = useState<string[]>([]);
   function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
   useEffect(() => { if (me.mapel) setMapel(me.mapel); }, []);
+  // Pilihan dropdown Kelas diambil dari kelas yang sudah ada di Data
+  // Siswa; kalau belum ada siswa, pakai pilihan bawaan 1A-1F.
+  useEffect(() => {
+    api('/api/siswa').then((j) => setDaftarKelas([...new Set<string>((j.data || []).map((s: Any) => s.kelas))])).catch(() => {});
+  }, []);
+  const kelasOptions = daftarKelas.length ? daftarKelas : ['1A', '1B', '1C', '1D', '1E', '1F'];
+  // Mapel dari profil yang tidak ada di daftar tetap bisa dipilih.
+  const mapelOptions = !mapel || MAPEL_LIST.includes(mapel) ? MAPEL_LIST : [mapel, ...MAPEL_LIST];
   function loadInput() {
     if (!kelas) return;
     api(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then((j) => setRows((j.data || []).map((s: Any) => ({ ...s, skor: '' })))).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
@@ -1049,8 +1060,8 @@ function NilaiPage() {
         {tab === 'input' && <>
           <Neo className="formCard">
             <div className="grid2">
-              <label>Kelas<input value={kelas} onChange={(e) => setKelas(e.target.value)} placeholder="Contoh: 1A" /></label>
-              <label>Mata Pelajaran<input value={mapel} onChange={(e) => setMapel(e.target.value)} placeholder="Contoh: Bahasa Indonesia" /></label>
+              <label>Kelas<select value={kelas} onChange={(e) => setKelas(e.target.value)}><option value="">Pilih kelas</option>{kelasOptions.map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
+              <label>Mata Pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}><option value="">Pilih mata pelajaran</option>{mapelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
             </div>
             <label>Kategori nilai<select value={jenis} onChange={(e) => setJenis(e.target.value)}>{['Harian', 'PR', 'Tugas', 'Projek', 'Portofolio', 'Sumatif', 'STS', 'SAS'].map((j) => <option key={j}>{j}</option>)}</select></label>
             <button className="primary" onClick={loadInput} disabled={!kelas || !mapel}>Tampilkan Siswa</button>
@@ -1071,8 +1082,8 @@ function NilaiPage() {
         {tab === 'rekap' && <>
           <Neo className="formCard">
             <div className="grid2">
-              <label>Kelas<input value={kelas} onChange={(e) => setKelas(e.target.value)} placeholder="Contoh: 1A" /></label>
-              <label>Mata Pelajaran<input value={mapel} onChange={(e) => setMapel(e.target.value)} placeholder="Kosongkan untuk semua mapel" /></label>
+              <label>Kelas<select value={kelas} onChange={(e) => setKelas(e.target.value)}><option value="">Pilih kelas</option>{kelasOptions.map((k) => <option key={k} value={k}>{k}</option>)}</select></label>
+              <label>Mata Pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}><option value="">Semua mapel</option>{mapelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button className="primary compact" onClick={loadRekap} disabled={!kelas}>Tampilkan Rekap</button>
