@@ -131,6 +131,13 @@ textarea{resize:vertical;line-height:1.6}
 .absSel.s{background:#fdf3d7;color:#9a6b00;border-color:#f0dfa8}
 .absSel.i{background:#e3edfd;color:#2456a6;border-color:#c3d5f5}
 .absSel.a{background:#ffe4e6;color:#b02a35;border-color:#f5c2c7}
+/* Grid nilai memakai gaya tabel yang sama dengan grid absensi;
+   kepala kolomnya tidak bisa diklik (bukan penanda libur). */
+.gridNilai thead th{cursor:default}
+.kolJenis{display:block;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.kolNo{display:block;font-size:13px;font-weight:900}
+.skorSel{width:52px;padding:7px 4px;border-radius:10px;border:1px solid #dde6df;background:#fff;font-weight:800;text-align:center;box-shadow:none;-moz-appearance:textfield;appearance:textfield}
+.skorSel::-webkit-outer-spin-button,.skorSel::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .skorInput{width:96px;padding:12px 14px;border:1px solid #e6e2f5;border-radius:14px;font-weight:800;text-align:center;outline:none;background:#f8f7fd}
 .skorInput:focus{border-color:var(--purple);box-shadow:0 0 0 4px rgba(68,53,141,.1)}
 .grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:22px}
@@ -231,6 +238,7 @@ textarea{resize:vertical;line-height:1.6}
   .gridAbsen .namaCol{left:30px;min-width:116px;max-width:130px;padding-left:8px;font-size:12px}
   .gridAbsen .namaCol small{font-size:10px}
   .absSel{width:44px;padding:6px 2px;font-size:13px;border-radius:9px}
+  .skorSel{width:46px;padding:6px 2px;font-size:13px;border-radius:9px}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 @media print{

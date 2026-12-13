@@ -909,6 +909,18 @@ const NAMA_BULAN = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Jul
 const HARI = ['Mg', 'Sn', 'Sl', 'Rb', 'Km', 'Jm', 'Sb'];
 // Daftar mapel untuk dropdown Nilai (Kelas 1 Fase A + mapel umum SD/MI).
 const MAPEL_LIST = ['Bahasa Indonesia', 'Matematika', 'Pendidikan Pancasila', 'Pendidikan Agama Islam', 'PJOK', 'Seni Rupa', 'Muatan Lokal Bahasa Jawa', 'Bahasa Inggris'];
+// Kolom grid nilai per kategori (Harian 1-8, PR 1-4, dst.) + warna
+// kepala kolomnya supaya kelompoknya mudah dibedakan saat menggeser.
+const KOLOM_NILAI = [
+  { jenis: 'Harian', jumlah: 8, warna: '#e2f5ec' },
+  { jenis: 'PR', jumlah: 4, warna: '#fdf3d7' },
+  { jenis: 'Tugas', jumlah: 4, warna: '#e3edfd' },
+  { jenis: 'Projek', jumlah: 2, warna: '#f3e8fd' },
+  { jenis: 'Portofolio', jumlah: 2, warna: '#ffe9f0' },
+  { jenis: 'Sumatif', jumlah: 4, warna: '#ffe8d9' },
+  { jenis: 'STS', jumlah: 1, warna: '#e8e4fb' },
+  { jenis: 'SAS', jumlah: 1, warna: '#e8e4fb' },
+];
 // Pilihan dropdown Kelas: dari kelas yang sudah ada di Data Siswa;
 // kalau Data Siswa masih kosong, pakai pilihan bawaan 1A-1F.
 function useKelasOptions() {
@@ -1123,11 +1135,19 @@ function AbsenPage() {
 }
 
 function NilaiPage() {
+  const now = new Date();
+  const bulanNow = now.getMonth() + 1;
+  // Semester ganjil = Juli-Desember, genap = Januari-Juni.
+  const taNow = bulanNow >= 7 ? `${now.getFullYear()}/${now.getFullYear() + 1}` : `${now.getFullYear() - 1}/${now.getFullYear()}`;
   const [tab, setTab] = useState<'input' | 'rekap'>('input');
   const [kelas, setKelas] = useState('');
   const [mapel, setMapel] = useState('');
-  const [jenis, setJenis] = useState('Harian');
-  const [rows, setRows] = useState<Any[]>([]);
+  const [semester, setSemester] = useState(bulanNow >= 7 ? 'ganjil' : 'genap');
+  const [tahunAjaran, setTahunAjaran] = useState(taNow);
+  const [siswaGrid, setSiswaGrid] = useState<Any[]>([]);
+  const [grid, setGrid] = useState<Record<string, string>>({});
+  const [dirty, setDirty] = useState(false);
+  const [loadedKey, setLoadedKey] = useState('');
   const [rekap, setRekap] = useState<Any[]>([]);
   const [copied, setCopied] = useState(false);
   const [err, setErr] = useState('');
@@ -1139,20 +1159,58 @@ function NilaiPage() {
   useEffect(() => { if (me.mapel) setMapel(me.mapel); }, []);
   // Mapel dari profil yang tidak ada di daftar tetap bisa dipilih.
   const mapelOptions = !mapel || MAPEL_LIST.includes(mapel) ? MAPEL_LIST : [mapel, ...MAPEL_LIST];
-  function loadInput() {
-    if (!kelas) return;
-    api(`/api/siswa?kelas=${encodeURIComponent(kelas)}`).then((j) => setRows((j.data || []).map((s: Any) => ({ ...s, skor: '' })))).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+  const taAwal = Number(taNow.substring(0, 4));
+  const taOptions = [taAwal - 2, taAwal - 1, taAwal, taAwal + 1].map((y) => `${y}/${y + 1}`);
+  const kolom: { jenis: string; urutan: number; jumlah: number; warna: string }[] = [];
+  KOLOM_NILAI.forEach((k) => { for (let i = 1; i <= k.jumlah; i++) kolom.push({ jenis: k.jenis, urutan: i, jumlah: k.jumlah, warna: k.warna }); });
+
+  function jagaDirty(aksi: () => void) {
+    if (dirty && !confirm('Ada perubahan nilai yang belum disimpan. Lanjut pindah?')) return;
+    aksi();
+  }
+  async function loadGrid() {
+    if (!kelas || !mapel) return;
+    try {
+      const j = await api(`/api/nilai/grid?kelas=${encodeURIComponent(kelas)}&mapel=${encodeURIComponent(mapel)}&semester=${semester}&tahun_ajaran=${encodeURIComponent(tahunAjaran)}`);
+      setSiswaGrid(j.siswa || []);
+      const g: Record<string, string> = {};
+      (j.nilai || []).forEach((n: Any) => { g[`${n.siswa_id}|${n.jenis_nilai}|${n.urutan}`] = String(n.skor); });
+      setGrid(g);
+      setDirty(false);
+    } catch (e: any) {
+      if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true);
+      else if (e.message === 'NILAI_GRID_BELUM_SIAP') setErr('Grid nilai butuh migrasi 0013. Jalankan SQL migrasi 0013 di D1 Console dulu.');
+      else setErr(e.message);
+    }
+  }
+  // Muat grid otomatis saat kelas/mapel/semester/tahun ajaran berubah.
+  useEffect(() => {
+    const key = `${kelas}|${mapel}|${semester}|${tahunAjaran}`;
+    if (tab === 'input' && kelas && mapel && key !== loadedKey) { setLoadedKey(key); loadGrid(); }
+  }, [kelas, mapel, semester, tahunAjaran, tab]);
+  function setCell(sid: string, jenis: string, urutan: number, v: string) {
+    if (v !== '' && (!/^\d{1,3}$/.test(v) || Number(v) > 100)) return;
+    setGrid((g) => ({ ...g, [`${sid}|${jenis}|${urutan}`]: v }));
+    setDirty(true);
+  }
+  async function simpanGrid() {
+    if (!siswaGrid.length) return;
+    setBusy(true); setErr('');
+    const items: Any[] = [];
+    siswaGrid.forEach((s) => kolom.forEach((k) => {
+      items.push({ siswa_id: s.id, jenis: k.jenis, urutan: k.urutan, skor: grid[`${s.id}|${k.jenis}|${k.urutan}`] ?? '' });
+    }));
+    try {
+      await api('/api/nilai/grid', { method: 'POST', body: JSON.stringify({ kelas, mapel, semester, tahun_ajaran: tahunAjaran, items }) });
+      setDirty(false); say('Nilai tersimpan.');
+    } catch (e: any) {
+      if (e.message === 'NILAI_GRID_BELUM_SIAP') setErr('Grid nilai butuh migrasi 0013. Jalankan SQL migrasi 0013 di D1 Console dulu.');
+      else setErr(e.message);
+    } finally { setBusy(false); }
   }
   function loadRekap() {
     if (!kelas) return;
-    api(`/api/nilai/rekap?kelas=${encodeURIComponent(kelas)}${mapel ? `&mapel=${encodeURIComponent(mapel)}` : ''}`).then((j) => setRekap(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
-  }
-  async function simpan() {
-    setBusy(true); setErr('');
-    const items = rows.filter((r) => r.skor !== '' && r.skor !== null).map((r) => ({ siswa_id: r.id, skor: Number(r.skor) }));
-    if (!items.length) { setErr('Isi dulu minimal satu nilai.'); setBusy(false); return; }
-    try { await api('/api/nilai', { method: 'POST', body: JSON.stringify({ kelas, mapel, jenis, items }) }); say('Nilai tersimpan.'); setRows(rows.map((r) => ({ ...r, skor: '' }))); }
-    catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+    api(`/api/nilai/rekap?kelas=${encodeURIComponent(kelas)}${mapel ? `&mapel=${encodeURIComponent(mapel)}` : ''}&semester=${semester}&tahun_ajaran=${encodeURIComponent(tahunAjaran)}`).then((j) => setRekap(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
   }
   function salinRapor() {
     const head = ['Nama', 'Mapel', 'PR', 'Harian', 'Tugas', 'Projek', 'Portofolio', 'Sumatif', 'STS', 'SAS', 'Rata-rata'];
@@ -1171,10 +1229,10 @@ function NilaiPage() {
     if (!rekap.length) return;
     const thead = '<tr><th>No</th><th>Nama</th><th>Mapel</th><th class="num">PR</th><th class="num">HRN</th><th class="num">TGS</th><th class="num">PRJ</th><th class="num">PFT</th><th class="num">SUM</th><th class="num">STS</th><th class="num">SAS</th><th class="num">AVG</th></tr>';
     const tbody = rekap.map((r, i) => `<tr><td>${i + 1}</td><td>${escHtml(r.nama)}</td><td>${escHtml(r.mapel)}</td><td class="num">${r.PR}</td><td class="num">${r.Harian}</td><td class="num">${r.Tugas}</td><td class="num">${r.Projek}</td><td class="num">${r.Portofolio}</td><td class="num">${r.Sumatif}</td><td class="num">${r.STS}</td><td class="num">${r.SAS}</td><td class="num">${r.AVG}</td></tr>`).join('');
-    cetakLaporanJendela('Rekap Nilai', `Kelas ${kelas}${mapel ? ` • ${mapel}` : ''}`, thead, tbody, me);
+    cetakLaporanJendela('Rekap Nilai', `Kelas ${kelas}${mapel ? ` • ${mapel}` : ''} • Semester ${semester === 'ganjil' ? 'Ganjil (Jul–Des)' : 'Genap (Jan–Jun)'} ${tahunAjaran}`, thead, tbody, me);
   }
   return (
-    <AkademikShell title="Nilai" sub="Input nilai per kelas dan mapel — rekapnya bisa langsung disalin untuk rapor." err={err} toast={toast}>
+    <AkademikShell title="Nilai" sub="Input nilai per semester: Harian, PR, Tugas, Projek, Portofolio, Sumatif, STS, SAS — rekapnya bisa langsung disalin untuk rapor." err={err} toast={toast}>
       {notReady ? <AkademikNotReady /> : <>
         <div className="waliTabs">
           <button className={tab === 'input' ? 'active' : ''} onClick={() => setTab('input')}>Input Nilai</button>
@@ -1183,30 +1241,55 @@ function NilaiPage() {
         {tab === 'input' && <>
           <Neo className="formCard">
             <div className="grid2">
-              <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
-              <label>Mata Pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}><option value="">Pilih mata pelajaran</option>{mapelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+              <label>Kelas<KelasSelect value={kelas} onChange={(v) => jagaDirty(() => setKelas(v))} /></label>
+              <label>Mata Pelajaran<select value={mapel} onChange={(e) => jagaDirty(() => setMapel(e.target.value))}><option value="">Pilih mata pelajaran</option>{mapelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+              <label>Semester<select value={semester} onChange={(e) => jagaDirty(() => setSemester(e.target.value))}><option value="ganjil">Ganjil (Juli–Desember)</option><option value="genap">Genap (Januari–Juni)</option></select></label>
+              <label>Tahun Ajaran<select value={tahunAjaran} onChange={(e) => jagaDirty(() => setTahunAjaran(e.target.value))}>{taOptions.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
             </div>
-            <label>Kategori nilai<select value={jenis} onChange={(e) => setJenis(e.target.value)}>{['Harian', 'PR', 'Tugas', 'Projek', 'Portofolio', 'Sumatif', 'STS', 'SAS'].map((j) => <option key={j}>{j}</option>)}</select></label>
-            <button className="primary" onClick={loadInput} disabled={!kelas || !mapel}>Tampilkan Siswa</button>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+              <button className="primary compact" onClick={simpanGrid} disabled={busy || !siswaGrid.length}><Save size={17} /> {busy ? 'Menyimpan…' : 'Simpan Nilai'}</button>
+            </div>
+            <p className="muted" style={{ marginTop: 10 }}>Isi angka 0–100 di tiap kolom: <b>Harian 1–8, PR 1–4, Tugas 1–4, Projek 1–2, Portofolio 1–2, Sumatif 1–4, STS, SAS</b>. Sel kosong berarti belum ada nilai. Nilai semester ganjil dan genap tersimpan terpisah. Nama siswa tetap terlihat saat tabel digeser ke samping.</p>
           </Neo>
-          {rows.length > 0 && <>
-            <div className="adminList">
-              {rows.map((r) => (
-                <Neo key={r.id} className="adminRow">
-                  <div className="adminInfo"><b>{r.nama}</b><span>NIS {r.nis}</span></div>
-                  <input type="number" min={0} max={100} className="skorInput" placeholder="0–100" value={r.skor} onChange={(e) => setRows(rows.map((x) => x.id === r.id ? { ...x, skor: e.target.value } : x))} />
-                </Neo>
-              ))}
+          {(!kelas || !mapel) && <Neo><p className="muted">Pilih kelas dan mata pelajaran dulu, lalu tabel nilai akan muncul.</p></Neo>}
+          {kelas && mapel && !siswaGrid.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}. Tambahkan dulu di menu Data Siswa.</p></Neo>}
+          {siswaGrid.length > 0 && <Neo>
+            <div className="gridAbsenWrap">
+              <table className="gridAbsen gridNilai">
+                <thead><tr>
+                  <th className="noCol">No</th>
+                  <th className="namaCol">Nama Siswa</th>
+                  {kolom.map((k) => (
+                    <th key={`${k.jenis}|${k.urutan}`} style={{ background: k.warna }}>
+                      {k.jumlah > 1 ? <><span className="kolJenis">{k.jenis}</span><span className="kolNo">{k.urutan}</span></> : <span className="kolNo">{k.jenis}</span>}
+                    </th>
+                  ))}
+                </tr></thead>
+                <tbody>
+                  {siswaGrid.map((s, i) => (
+                    <tr key={s.id}>
+                      <td className="noCol">{i + 1}</td>
+                      <td className="namaCol"><b>{s.nama}</b><small>NIS {s.nis}</small></td>
+                      {kolom.map((k) => (
+                        <td key={`${k.jenis}|${k.urutan}`}>
+                          <input type="number" min={0} max={100} inputMode="numeric" className="skorSel" placeholder="–" value={grid[`${s.id}|${k.jenis}|${k.urutan}`] ?? ''} onChange={(e) => setCell(s.id, k.jenis, k.urutan, e.target.value)} />
+                        </td>
+                      ))}
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
             </div>
-            <button className="primary" onClick={simpan} disabled={busy} style={{ marginTop: 16 }}><Save size={17} /> {busy ? 'Menyimpan…' : 'Simpan Nilai'}</button>
-          </>}
-          {kelas && mapel && !rows.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}. Tambahkan dulu di menu Data Siswa.</p></Neo>}
+            {dirty && <p className="muted" style={{ marginTop: 10 }}>Ada perubahan yang belum disimpan — klik <b>Simpan Nilai</b>.</p>}
+          </Neo>}
         </>}
         {tab === 'rekap' && <>
           <Neo className="formCard">
             <div className="grid2">
-              <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
-              <label>Mata Pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}><option value="">Semua mapel</option>{mapelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+              <label>Kelas<KelasSelect value={kelas} onChange={(v) => jagaDirty(() => setKelas(v))} /></label>
+              <label>Mata Pelajaran<select value={mapel} onChange={(e) => jagaDirty(() => setMapel(e.target.value))}><option value="">Semua mapel</option>{mapelOptions.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+              <label>Semester<select value={semester} onChange={(e) => jagaDirty(() => setSemester(e.target.value))}><option value="ganjil">Ganjil (Juli–Desember)</option><option value="genap">Genap (Januari–Juni)</option></select></label>
+              <label>Tahun Ajaran<select value={tahunAjaran} onChange={(e) => jagaDirty(() => setTahunAjaran(e.target.value))}>{taOptions.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
             </div>
             <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
               <button className="primary compact" onClick={loadRekap} disabled={!kelas}>Tampilkan Rekap</button>

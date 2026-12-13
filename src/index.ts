@@ -980,6 +980,15 @@ app.get('/api/absen/rekap', async (c) => {
 });
 
 // --- Nilai ---
+// Semester ganjil = Juli-Desember, genap = Januari-Juni. Tahun ajaran
+// mengikuti semester: Jul-Des 2026 -> 2026/2027, Jan-Jun 2027 -> 2026/2027.
+function semesterDariTanggal(tanggal: string) {
+  const bulan = Number(tanggal.substring(5, 7));
+  const tahun = Number(tanggal.substring(0, 4));
+  return bulan >= 7
+    ? { semester: 'ganjil', tahun_ajaran: `${tahun}/${tahun + 1}` }
+    : { semester: 'genap', tahun_ajaran: `${tahun - 1}/${tahun}` };
+}
 // Simpan nilai massal: {kelas, mapel, jenis, items:[{siswa_id, skor}]}.
 app.post('/api/nilai', async (c) => {
   let b: any;
@@ -996,9 +1005,18 @@ app.post('/api/nilai', async (c) => {
       if (!Number.isFinite(skor) || skor < 0 || skor > 100) continue;
       const s: any = await c.env.DB.prepare('SELECT id,nama FROM siswa WHERE id=? AND user_id=?').bind(String(it.siswa_id || ''), c.get('userId')).first();
       if (!s) continue;
-      await c.env.DB.prepare(
-        'INSERT INTO nilai(id,user_id,siswa_id,siswa_nama,kelas,mapel,jenis_nilai,skor,tanggal) VALUES(?,?,?,?,?,?,?,?,?)',
-      ).bind(crypto.randomUUID(), c.get('userId'), s.id, s.nama, kelas, mapel, jenis, Math.round(skor), tanggal).run();
+      const sem = semesterDariTanggal(tanggal);
+      try {
+        await c.env.DB.prepare(
+          'INSERT INTO nilai(id,user_id,siswa_id,siswa_nama,kelas,mapel,jenis_nilai,skor,tanggal,semester,tahun_ajaran) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+        ).bind(crypto.randomUUID(), c.get('userId'), s.id, s.nama, kelas, mapel, jenis, Math.round(skor), tanggal, sem.semester, sem.tahun_ajaran).run();
+      } catch (e) {
+        // Kolom semester belum ada (migrasi 0013 belum dijalankan).
+        if (!String((e as any)?.message || e).includes('no such column')) throw e;
+        await c.env.DB.prepare(
+          'INSERT INTO nilai(id,user_id,siswa_id,siswa_nama,kelas,mapel,jenis_nilai,skor,tanggal) VALUES(?,?,?,?,?,?,?,?,?)',
+        ).bind(crypto.randomUUID(), c.get('userId'), s.id, s.nama, kelas, mapel, jenis, Math.round(skor), tanggal).run();
+      }
     }
   } catch (e) {
     if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
@@ -1007,19 +1025,112 @@ app.post('/api/nilai', async (c) => {
   return c.json({ success: true });
 });
 
+// --- Nilai grid (seperti absensi bulanan) ---
+// Kolom per kategori berurutan: Harian 1-8, PR 1-4, Tugas 1-4,
+// Projek 1-2, Portofolio 1-2, Sumatif 1-4, STS, SAS. Satu sel =
+// (siswa, mapel, jenis, urutan, semester, tahun_ajaran).
+// Butuh kolom urutan/semester/tahun_ajaran (migrasi 0013).
+function nilaiGridMissing(e: any) {
+  return String(e?.message || e).includes('no such');
+}
+// GET /api/nilai/grid?kelas=1B&mapel=Matematika&semester=ganjil&tahun_ajaran=2026/2027
+app.get('/api/nilai/grid', async (c) => {
+  try {
+    const kelas = c.req.query('kelas') || '';
+    const mapel = c.req.query('mapel') || '';
+    const semester = c.req.query('semester') || '';
+    const tahunAjaran = c.req.query('tahun_ajaran') || '';
+    if (!kelas || !mapel || !['ganjil', 'genap'].includes(semester) || !TAHUN_RE.test(tahunAjaran)) return err(c, 400, 'VALIDATION_ERROR');
+    const s = await c.env.DB.prepare('SELECT id,nis,nama,jk FROM siswa WHERE user_id=? AND kelas=? ORDER BY nama ASC').bind(c.get('userId'), kelas).all();
+    const n = await c.env.DB.prepare('SELECT siswa_id,jenis_nilai,urutan,skor FROM nilai WHERE user_id=? AND kelas=? AND mapel=? AND semester=? AND tahun_ajaran=? AND urutan IS NOT NULL').bind(c.get('userId'), kelas, mapel, semester, tahunAjaran).all();
+    return c.json({ siswa: s.results || [], nilai: n.results || [] });
+  } catch (e) {
+    if (nilaiGridMissing(e)) return err(c, 503, 'NILAI_GRID_BELUM_SIAP');
+    throw e;
+  }
+});
+
+// Simpan grid nilai: {kelas, mapel, semester, tahun_ajaran,
+// items:[{siswa_id, jenis, urutan, skor}]}. Skor kosong = sel dihapus.
+app.post('/api/nilai/grid', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const mapel = String(b.mapel || '').trim().slice(0, 60);
+  const semester = String(b.semester || '');
+  const tahunAjaran = String(b.tahun_ajaran || '');
+  const items = Array.isArray(b.items) ? b.items : [];
+  if (!kelas || !mapel || !['ganjil', 'genap'].includes(semester) || !TAHUN_RE.test(tahunAjaran) || !items.length || items.length > 1500) return err(c, 400, 'VALIDATION_ERROR');
+  const tanggal = new Date().toISOString().split('T')[0];
+  try {
+    const s = await c.env.DB.prepare('SELECT id,nama FROM siswa WHERE user_id=? AND kelas=?').bind(c.get('userId'), kelas).all();
+    const namaSiswa: any = {};
+    (s.results || []).forEach((x: any) => { namaSiswa[x.id] = x.nama; });
+    const stmts: any[] = [];
+    for (const it of items) {
+      const sid = String(it.siswa_id || '');
+      const jenis = String(it.jenis || '').trim();
+      const urutan = Number(it.urutan);
+      if (!namaSiswa[sid] || !JENIS_NILAI.includes(jenis) || !Number.isInteger(urutan) || urutan < 1 || urutan > 20) continue;
+      const kosong = it.skor === '' || it.skor === null || it.skor === undefined;
+      const skor = kosong ? 0 : Number(it.skor);
+      if (!kosong && (!Number.isFinite(skor) || skor < 0 || skor > 100)) continue;
+      // Satu nilai per sel: hapus isi lama, lalu simpan yang baru.
+      stmts.push(c.env.DB.prepare('DELETE FROM nilai WHERE user_id=? AND siswa_id=? AND mapel=? AND jenis_nilai=? AND urutan=? AND semester=? AND tahun_ajaran=?').bind(c.get('userId'), sid, mapel, jenis, urutan, semester, tahunAjaran));
+      if (!kosong) {
+        stmts.push(c.env.DB.prepare(
+          'INSERT INTO nilai(id,user_id,siswa_id,siswa_nama,kelas,mapel,jenis_nilai,skor,tanggal,urutan,semester,tahun_ajaran) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+        ).bind(crypto.randomUUID(), c.get('userId'), sid, namaSiswa[sid], kelas, mapel, jenis, Math.round(skor), tanggal, urutan, semester, tahunAjaran));
+      }
+    }
+    for (let i = 0; i < stmts.length; i += 200) {
+      await c.env.DB.batch(stmts.slice(i, i + 200));
+    }
+    return c.json({ success: true, disimpan: stmts.length });
+  } catch (e) {
+    if (nilaiGridMissing(e)) return err(c, 503, 'NILAI_GRID_BELUM_SIAP');
+    throw e;
+  }
+});
+
 // Rekap nilai: rata-rata tiap jenis per siswa per mapel + rata-rata akhir.
-// ?kelas=1A&mapel=Bahasa Indonesia — formatnya sama seperti rekap di
-// Teacher Admin Pro (PR/HRN/TGS/PRJ/PFT/SUM/STS/SAS/AVG) supaya bisa
-// langsung disalin ke rapor.
+// ?kelas=1A&mapel=Bahasa Indonesia&semester=ganjil&tahun_ajaran=2026/2027 —
+// formatnya sama seperti rekap di Teacher Admin Pro
+// (PR/HRN/TGS/PRJ/PFT/SUM/STS/SAS/AVG) supaya bisa langsung disalin ke rapor.
+// Tanpa semester, semua nilai dihitung (perilaku lama).
 app.get('/api/nilai/rekap', async (c) => {
   try {
     const kelas = c.req.query('kelas') || '';
     const mapel = c.req.query('mapel') || '';
+    const semester = c.req.query('semester') || '';
+    const tahunAjaran = c.req.query('tahun_ajaran') || '';
     if (!kelas) return err(c, 400, 'VALIDATION_ERROR');
     let sql = 'SELECT siswa_id,siswa_nama,mapel,jenis_nilai,skor FROM nilai WHERE user_id=? AND kelas=?';
     const args: any[] = [c.get('userId'), kelas];
     if (mapel) { sql += ' AND mapel=?'; args.push(mapel); }
-    const r = await c.env.DB.prepare(sql).bind(...args).all();
+    let r: any;
+    if (['ganjil', 'genap'].includes(semester)) {
+      try {
+        let sqlSem = sql + ' AND semester=?';
+        const argsSem = [...args, semester];
+        if (TAHUN_RE.test(tahunAjaran)) { sqlSem += ' AND tahun_ajaran=?'; argsSem.push(tahunAjaran); }
+        r = await c.env.DB.prepare(sqlSem).bind(...argsSem).all();
+      } catch (e) {
+        // Kolom semester belum ada (migrasi 0013 belum dijalankan):
+        // saring dari tanggal — ganjil Jul-Des, genap Jan-Jun.
+        if (!String((e as any)?.message || e).includes('no such column')) throw e;
+        let sqlTgl = sql;
+        const argsTgl = [...args];
+        const thn = TAHUN_RE.test(tahunAjaran) ? Number(tahunAjaran.substring(0, 4)) : 0;
+        if (semester === 'ganjil' && thn) { sqlTgl += ' AND tanggal BETWEEN ? AND ?'; argsTgl.push(`${thn}-07-01`, `${thn}-12-31`); }
+        else if (semester === 'genap' && thn) { sqlTgl += ' AND tanggal BETWEEN ? AND ?'; argsTgl.push(`${thn + 1}-01-01`, `${thn + 1}-06-30`); }
+        else if (semester === 'ganjil') { sqlTgl += ' AND CAST(substr(tanggal,6,2) AS INTEGER) BETWEEN 7 AND 12'; }
+        else { sqlTgl += ' AND CAST(substr(tanggal,6,2) AS INTEGER) BETWEEN 1 AND 6'; }
+        r = await c.env.DB.prepare(sqlTgl).bind(...argsTgl).all();
+      }
+    } else {
+      r = await c.env.DB.prepare(sql).bind(...args).all();
+    }
     const sum: any = {};
     (r.results || []).forEach((n: any) => {
       const key = `${n.siswa_id}|${n.mapel}`;

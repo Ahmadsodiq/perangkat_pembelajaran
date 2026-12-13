@@ -236,6 +236,29 @@ CREATE INDEX IF NOT EXISTS idx_hari_libur_user ON hari_libur(user_id, tanggal);
 
 Tanpa migrasi 0012, grid absensi tetap bisa dipakai — hanya fitur hari liburnya yang belum aktif. File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles.css`, dan migrasi baru `migrations/0012_hari_libur.sql`.
 
+### Input Nilai jadi grid per semester (ganjil/genap)
+
+Menu **Nilai → Input Nilai** berubah format seperti absensi:
+
+1. Pilih **Kelas**, **Mata Pelajaran**, **Semester**, dan **Tahun Ajaran** — tabel nilai langsung muncul. Semester **Ganjil = Juli–Desember**, **Genap = Januari–Juni**; tahun ajaran otomatis terisi yang sedang berjalan.
+2. Kolomnya berkelompok: **Harian 1–8, PR 1–4, Tugas 1–4, Projek 1–2, Portofolio 1–2, Sumatif 1–4, STS, SAS**. Setiap sel diisi angka 0–100; sel kosong berarti belum ada nilai. Nomor urut dan nama siswa menempel di kiri saat tabel digeser.
+3. **Simpan Nilai** menyimpan satu tabel sekaligus. Sel yang dikosongkan akan menghapus nilai itu.
+4. Nilai semester ganjil dan genap tersimpan terpisah. **Rekap, Salin untuk Rapor, dan Cetak Rekap** mengikuti semester + tahun ajaran yang dipilih, jadi rata-ratanya tidak tercampur antar-semester.
+5. Nilai yang sudah pernah diinput dengan cara lama tidak hilang — otomatis masuk semester sesuai tanggal inputnya dan tetap dihitung di rekap.
+
+Grid nilai butuh kolom baru di tabel nilai — jalankan migrasi **0013** sekali di D1 Console. Tempel SQL bersih ini saja, **tanpa baris komentar**:
+
+```sql
+ALTER TABLE nilai ADD COLUMN urutan INTEGER;
+ALTER TABLE nilai ADD COLUMN semester TEXT;
+ALTER TABLE nilai ADD COLUMN tahun_ajaran TEXT;
+UPDATE nilai SET semester = CASE WHEN CAST(substr(tanggal,6,2) AS INTEGER) >= 7 THEN 'ganjil' ELSE 'genap' END WHERE semester IS NULL;
+UPDATE nilai SET tahun_ajaran = CASE WHEN CAST(substr(tanggal,6,2) AS INTEGER) >= 7 THEN substr(tanggal,1,4) || '/' || (CAST(substr(tanggal,1,4) AS INTEGER) + 1) ELSE (CAST(substr(tanggal,1,4) AS INTEGER) - 1) || '/' || substr(tanggal,1,4) END WHERE tahun_ajaran IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS idx_nilai_grid ON nilai(user_id, siswa_id, mapel, jenis_nilai, urutan, semester, tahun_ajaran) WHERE urutan IS NOT NULL;
+```
+
+Kalau muncul pesan "duplicate column name", kolom itu sudah ada — lanjutkan saja ke baris berikutnya. File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles.css`, dan migrasi baru `migrations/0013_nilai_grid.sql`.
+
 ### Impor Data Siswa dari Excel
 
 Di halaman **Data Siswa**, di bawah form tambah manual, ada kartu **Impor dari Excel**:
