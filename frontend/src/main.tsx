@@ -1453,9 +1453,15 @@ function RaporPage() {
           <div className="grid2">
             <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
             <label>Semester<select value={semester} onChange={(e) => setSemester(e.target.value)}><option value="ganjil">Ganjil (Juli–Desember)</option><option value="genap">Genap (Januari–Juni)</option></select></label>
-            <label>Tahun Ajaran<select value={tahunAjaran} onChange={(e) => setTahunAjaran(e.target.value)}>{taOptions.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+            <label style={{ gridColumn: '1 / -1' }}>Tahun Ajaran<select value={tahunAjaran} onChange={(e) => setTahunAjaran(e.target.value)}>{taOptions.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+          </div>
+          <p className="grupLabel">Bobot nilai</p>
+          <div className="pasangan">
             <label>Bobot Nilai Harian<input type="number" min={0} max={100} inputMode="numeric" value={bobotHarian} onChange={(e) => setBobotHarian(e.target.value)} /></label>
             <label>Bobot Nilai SAS<input type="number" min={0} max={100} inputMode="numeric" value={bobotSas} onChange={(e) => setBobotSas(e.target.value)} /></label>
+          </div>
+          <p className="grupLabel">Batas katrol</p>
+          <div className="pasangan">
             <label>Nilai MIN<input type="number" min={0} max={100} inputMode="numeric" value={nilaiMin} onChange={(e) => setNilaiMin(e.target.value)} /></label>
             <label>Nilai MAX<input type="number" min={0} max={100} inputMode="numeric" value={nilaiMax} onChange={(e) => setNilaiMax(e.target.value)} /></label>
           </div>

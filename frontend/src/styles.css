@@ -146,6 +146,11 @@ textarea{resize:vertical;line-height:1.6}
 .raporVal{font-weight:900;font-size:15px}
 .raporVal.kurang{color:#b02a35}
 .raporAsli{display:block;font-size:10px;color:var(--muted);font-weight:700}
+/* Isian berpasangan sebaris (bobot Harian:SAS, MIN:MAX) — tetap dua
+   kolom juga di HP, tidak ikut menumpuk seperti grid2. */
+.grupLabel{font-weight:800;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 0 0}
+.pasangan{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.pasangan label{margin:8px 0}
 .skorInput{width:96px;padding:12px 14px;border:1px solid #e6e2f5;border-radius:14px;font-weight:800;text-align:center;outline:none;background:#f8f7fd}
 .skorInput:focus{border-color:var(--purple);box-shadow:0 0 0 4px rgba(68,53,141,.1)}
 .grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:22px}
