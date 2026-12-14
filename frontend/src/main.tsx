@@ -1750,7 +1750,14 @@ function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, s
     {kelas && !tpList.length && <Neo><p className="muted">Belum ada TP {mapel} tingkat {tingkat} semester {semesterTp}. Isi dulu di tab <b>Input TP</b>.</p></Neo>}
     {kelas && tpList.length > 0 && !siswaList.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}.</p></Neo>}
     {siswaList.length > 0 && tpList.length > 0 && <Neo>
-      <div className="gridAbsenWrap">
+      <p className="grupLabel" style={{ marginTop: 0 }}>Daftar TP {mapel}</p>
+      {tpList.map((t) => (
+        <div key={t.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '7px 0', borderBottom: '1px solid var(--line)' }}>
+          <span className="badgeTuntas">TP.{t.tingkat}{t.semester}{t.nomor}</span>
+          <span style={{ flex: 1 }}>{t.teks}</span>
+        </div>
+      ))}
+      <div className="gridAbsenWrap" style={{ marginTop: 14 }}>
         <table className="gridAbsen gridNilai">
           <thead><tr>
             <th className="noCol">No</th>
