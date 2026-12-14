@@ -142,6 +142,10 @@ textarea{resize:vertical;line-height:1.6}
 .skorSel.kurang{background:#ffe4e6;color:#b02a35;border-color:#f5c2c7}
 .badgeTuntas{display:inline-block;padding:3px 9px;border-radius:999px;background:#e2f5ec;color:#0d7a52;font-weight:800;font-size:11px;white-space:nowrap}
 .badgeBelum{display:inline-block;padding:3px 9px;border-radius:999px;background:#ffe4e6;color:#b02a35;font-weight:800;font-size:11px;white-space:nowrap}
+/* Leger rapor: nilai hasil katrol besar, nilai asli kecil di bawahnya. */
+.raporVal{font-weight:900;font-size:15px}
+.raporVal.kurang{color:#b02a35}
+.raporAsli{display:block;font-size:10px;color:var(--muted);font-weight:700}
 .skorInput{width:96px;padding:12px 14px;border:1px solid #e6e2f5;border-radius:14px;font-weight:800;text-align:center;outline:none;background:#f8f7fd}
 .skorInput:focus{border-color:var(--purple);box-shadow:0 0 0 4px rgba(68,53,141,.1)}
 .grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:22px}

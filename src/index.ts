@@ -304,6 +304,7 @@ app.use('/api/wali*', auth);
 app.use('/api/siswa*', auth);
 app.use('/api/absen*', auth);
 app.use('/api/nilai*', auth);
+app.use('/api/rapor*', auth);
 app.use('/api/jurnal*', auth);
 
 // ---------- Profil ----------
@@ -1180,6 +1181,96 @@ app.get('/api/nilai/rekap', async (c) => {
     return c.json({ data, kkm });
   } catch (e) {
     if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+});
+
+// --- Rapor (katrol rentang nilai) ---
+// Nilai Harian = rata-rata kategori Harian/PR/Tugas/Projek/Portofolio/
+// Sumatif; Nilai SAS = rata-rata STS + SAS. Nilai akhir gabungan bobot
+// lalu dikatrol ke rentang MIN-MAX di frontend (supaya guru bisa
+// menulis manual bobot/min/max dan tabel langsung berubah):
+// Nilai Rapor = Min + ((Nilai - Terkecil) / (Terbesar - Terkecil)) x (Max - Min).
+// Pengaturan bobot/min/max disimpan per guru (migrasi 0015); sebelum
+// migrasi, dipakai bawaan 60:40, MIN 75, MAX 95.
+const RAPOR_BAWAAN = { bobot_harian: 60, bobot_sas: 40, nilai_min: 75, nilai_max: 95 };
+async function ambilPengaturanRapor(c: any) {
+  try {
+    const r: any = await c.env.DB.prepare('SELECT bobot_harian,bobot_sas,nilai_min,nilai_max FROM rapor_pengaturan WHERE user_id=?').bind(c.get('userId')).first();
+    return r ? { bobot_harian: Number(r.bobot_harian), bobot_sas: Number(r.bobot_sas), nilai_min: Number(r.nilai_min), nilai_max: Number(r.nilai_max) } : RAPOR_BAWAAN;
+  } catch {
+    return RAPOR_BAWAAN;
+  }
+}
+// GET /api/rapor?kelas=1B&semester=ganjil&tahun_ajaran=2026/2027
+app.get('/api/rapor', async (c) => {
+  try {
+    const kelas = c.req.query('kelas') || '';
+    const semester = c.req.query('semester') || '';
+    const tahunAjaran = c.req.query('tahun_ajaran') || '';
+    if (!kelas || !['ganjil', 'genap'].includes(semester) || !TAHUN_RE.test(tahunAjaran)) return err(c, 400, 'VALIDATION_ERROR');
+    const s = await c.env.DB.prepare('SELECT id,nis,nama,jk FROM siswa WHERE user_id=? AND kelas=? ORDER BY nama ASC').bind(c.get('userId'), kelas).all();
+    let rows: any[] = [];
+    try {
+      const n = await c.env.DB.prepare('SELECT siswa_id,mapel,jenis_nilai,skor FROM nilai WHERE user_id=? AND kelas=? AND semester=? AND tahun_ajaran=?').bind(c.get('userId'), kelas, semester, tahunAjaran).all();
+      rows = n.results || [];
+    } catch (e) {
+      // Kolom semester belum ada (migrasi 0013 belum dijalankan):
+      // saring dari tanggal — ganjil Jul-Des, genap Jan-Jun.
+      if (!String((e as any)?.message || e).includes('no such column')) throw e;
+      const thn = Number(tahunAjaran.substring(0, 4));
+      const dari = semester === 'ganjil' ? `${thn}-07-01` : `${thn + 1}-01-01`;
+      const sampai = semester === 'ganjil' ? `${thn}-12-31` : `${thn + 1}-06-30`;
+      const n = await c.env.DB.prepare('SELECT siswa_id,mapel,jenis_nilai,skor FROM nilai WHERE user_id=? AND kelas=? AND tanggal BETWEEN ? AND ?').bind(c.get('userId'), kelas, dari, sampai).all();
+      rows = n.results || [];
+    }
+    const per: any = {};
+    rows.forEach((n: any) => {
+      const key = `${n.siswa_id}|${n.mapel}`;
+      if (!per[key]) per[key] = { siswa_id: n.siswa_id, mapel: n.mapel, kat: {} };
+      if (!per[key].kat[n.jenis_nilai]) per[key].kat[n.jenis_nilai] = [];
+      per[key].kat[n.jenis_nilai].push(Number(n.skor));
+    });
+    const rata = (arr: number[]) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
+    const komponen = (kat: any, daftar: string[]) => {
+      const vals = daftar.map((j) => rata(kat[j] || [])).filter((v) => v !== null) as number[];
+      return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null;
+    };
+    const data = Object.values(per).map((p: any) => ({
+      siswa_id: p.siswa_id,
+      mapel: p.mapel,
+      nilai_harian: komponen(p.kat, ['Harian', 'PR', 'Tugas', 'Projek', 'Portofolio', 'Sumatif']),
+      nilai_sas: komponen(p.kat, ['STS', 'SAS']),
+    }));
+    const mapelAda = [...new Set(data.map((d: any) => d.mapel))];
+    const kkm: any = {};
+    for (const m of mapelAda) kkm[m] = await ambilKkm(c, m);
+    return c.json({ siswa: s.results || [], mapel: mapelAda, data, kkm, pengaturan: await ambilPengaturanRapor(c) });
+  } catch (e) {
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+});
+
+// Simpan bobot + batas MIN/MAX katrol (ditulis manual oleh guru).
+app.post('/api/rapor/pengaturan', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const bobotHarian = Number(b.bobot_harian);
+  const bobotSas = Number(b.bobot_sas);
+  const nilaiMin = Number(b.nilai_min);
+  const nilaiMax = Number(b.nilai_max);
+  const valid = [bobotHarian, bobotSas, nilaiMin, nilaiMax].every((v) => Number.isInteger(v) && v >= 0 && v <= 100)
+    && bobotHarian + bobotSas > 0 && nilaiMax > nilaiMin;
+  if (!valid) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    await c.env.DB.prepare(
+      `INSERT INTO rapor_pengaturan(user_id,bobot_harian,bobot_sas,nilai_min,nilai_max) VALUES(?,?,?,?,?)
+       ON CONFLICT(user_id) DO UPDATE SET bobot_harian=excluded.bobot_harian, bobot_sas=excluded.bobot_sas, nilai_min=excluded.nilai_min, nilai_max=excluded.nilai_max`,
+    ).bind(c.get('userId'), bobotHarian, bobotSas, nilaiMin, nilaiMax).run();
+    return c.json({ success: true });
+  } catch (e) {
+    if (String((e as any)?.message || e).includes('no such')) return err(c, 503, 'RAPOR_BELUM_SIAP');
     throw e;
   }
 });

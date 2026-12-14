@@ -4,7 +4,7 @@ import {
   Home, PlusCircle, FolderOpen, UserRound, BookOpen, LogOut, Sparkles,
   ChevronRight, ArrowLeft, Save, Trash2, Printer, Copy, Check, X,
   FileText, Search, Eye, Pencil, Clock, ShieldCheck, KeyRound, UserPlus, Heart,
-  Users, CheckCircle, Award, Menu,
+  Users, CheckCircle, Award, Menu, GraduationCap,
 } from 'lucide-react';
 import './styles.css';
 
@@ -135,6 +135,7 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
     ['siswa', Users, 'Data Siswa'],
     ['absen', CheckCircle, 'Absensi'],
     ['nilai', Award, 'Nilai'],
+    ['rapor', GraduationCap, 'Rapor'],
     ['jurnal', BookOpen, 'Jurnal'],
     ['profile', UserRound, 'Profil'],
     ...(me.role === 'admin' ? [['admin', ShieldCheck, 'Admin'] as [string, any, string][]] : []),
@@ -1331,6 +1332,183 @@ function NilaiPage() {
   );
 }
 
+// Menu Rapor: katrol rentang nilai. Nilai Harian (Harian/PR/Tugas/
+// Projek/Portofolio/Sumatif) dan Nilai SAS (STS+SAS) digabung dengan
+// bobot, lalu dikatrol ke rentang MIN-MAX:
+// Nilai Rapor = Min + ((Nilai - Terkecil) / (Terbesar - Terkecil)) x (Max - Min).
+// Bobot dan MIN/MAX ditulis manual oleh guru; tabel langsung berubah
+// saat angka diubah, dan bisa disimpan supaya awet.
+function RaporPage() {
+  const now = new Date();
+  const bulanNow = now.getMonth() + 1;
+  const taNow = bulanNow >= 7 ? `${now.getFullYear()}/${now.getFullYear() + 1}` : `${now.getFullYear() - 1}/${now.getFullYear()}`;
+  const [kelas, setKelas] = useState('');
+  const [semester, setSemester] = useState(bulanNow >= 7 ? 'ganjil' : 'genap');
+  const [tahunAjaran, setTahunAjaran] = useState(taNow);
+  const [siswaList, setSiswaList] = useState<Any[]>([]);
+  const [mapelList, setMapelList] = useState<string[]>([]);
+  const [dataMap, setDataMap] = useState<Record<string, Any>>({});
+  const [kkmMap, setKkmMap] = useState<Record<string, number>>({});
+  const [bobotHarian, setBobotHarian] = useState('60');
+  const [bobotSas, setBobotSas] = useState('40');
+  const [nilaiMin, setNilaiMin] = useState('75');
+  const [nilaiMax, setNilaiMax] = useState('95');
+  const [loadedKey, setLoadedKey] = useState('');
+  const [copied, setCopied] = useState(false);
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  const [notReady, setNotReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const me: Any = useMemo(() => { try { return JSON.parse(localStorage.getItem('pk1_user') || '{}'); } catch { return {}; } }, []);
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+  const taAwal = Number(taNow.substring(0, 4));
+  const taOptions = [taAwal - 2, taAwal - 1, taAwal, taAwal + 1].map((y) => `${y}/${y + 1}`);
+
+  async function load() {
+    if (!kelas) return;
+    try {
+      const j = await api(`/api/rapor?kelas=${encodeURIComponent(kelas)}&semester=${semester}&tahun_ajaran=${encodeURIComponent(tahunAjaran)}`);
+      setSiswaList(j.siswa || []);
+      const ada: string[] = j.mapel || [];
+      setMapelList([...MAPEL_LIST.filter((m) => ada.includes(m)), ...ada.filter((m) => !MAPEL_LIST.includes(m))]);
+      const dm: Record<string, Any> = {};
+      (j.data || []).forEach((d: Any) => { dm[`${d.siswa_id}|${d.mapel}`] = d; });
+      setDataMap(dm);
+      setKkmMap(j.kkm || {});
+      if (j.pengaturan) {
+        setBobotHarian(String(j.pengaturan.bobot_harian));
+        setBobotSas(String(j.pengaturan.bobot_sas));
+        setNilaiMin(String(j.pengaturan.nilai_min));
+        setNilaiMax(String(j.pengaturan.nilai_max));
+      }
+    } catch (e: any) { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); }
+  }
+  useEffect(() => {
+    const key = `${kelas}|${semester}|${tahunAjaran}`;
+    if (kelas && key !== loadedKey) { setLoadedKey(key); load(); }
+  }, [kelas, semester, tahunAjaran]);
+
+  const bH = Number(bobotHarian), bS = Number(bobotSas), vMin = Number(nilaiMin), vMax = Number(nilaiMax);
+  const pengaturanValid = [bH, bS, vMin, vMax].every((v) => Number.isFinite(v) && v >= 0 && v <= 100) && bH + bS > 0 && vMax > vMin;
+  function nilaiAkhir(d: Any) {
+    if (!d) return null;
+    const adaH = d.nilai_harian !== null && d.nilai_harian !== undefined;
+    const adaS = d.nilai_sas !== null && d.nilai_sas !== undefined;
+    if (!adaH && !adaS) return null;
+    if (adaH && adaS) return (d.nilai_harian * bH + d.nilai_sas * bS) / (bH + bS);
+    return adaH ? d.nilai_harian : d.nilai_sas;
+  }
+  const rentang: Record<string, { min: number; max: number }> = {};
+  mapelList.forEach((m) => {
+    const vals = siswaList.map((s) => nilaiAkhir(dataMap[`${s.id}|${m}`])).filter((v) => v !== null) as number[];
+    if (vals.length) rentang[m] = { min: Math.min(...vals), max: Math.max(...vals) };
+  });
+  function nilaiRapor(sid: string, m: string) {
+    const akhir = nilaiAkhir(dataMap[`${sid}|${m}`]);
+    if (akhir === null) return null;
+    if (!pengaturanValid) return Math.round(akhir);
+    const r = rentang[m];
+    if (!r || r.max === r.min) return Math.round(Math.min(vMax, Math.max(vMin, akhir)));
+    const hasil = vMin + ((akhir - r.min) / (r.max - r.min)) * (vMax - vMin);
+    return Math.round(Math.min(vMax, Math.max(vMin, hasil)));
+  }
+  function rataRapor(sid: string) {
+    const vals = mapelList.map((m) => nilaiRapor(sid, m)).filter((v) => v !== null) as number[];
+    return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null;
+  }
+  async function simpanPengaturan() {
+    if (!pengaturanValid) { setErr('Periksa lagi bobot dan batasnya: bobot tidak boleh dua-duanya 0, dan Nilai MAX harus lebih besar dari Nilai MIN.'); return; }
+    setBusy(true); setErr('');
+    try {
+      await api('/api/rapor/pengaturan', { method: 'POST', body: JSON.stringify({ bobot_harian: bH, bobot_sas: bS, nilai_min: vMin, nilai_max: vMax }) });
+      say('Pengaturan katrol tersimpan.');
+    } catch (e: any) {
+      if (e.message === 'RAPOR_BELUM_SIAP') setErr('Menyimpan pengaturan butuh migrasi 0015. Jalankan SQL migrasi 0015 di D1 Console dulu. Tabelnya tetap bisa dipakai dengan angka yang ditulis manual.');
+      else setErr(e.message);
+    } finally { setBusy(false); }
+  }
+  function salinLeger() {
+    const head = ['No', 'Nama', ...mapelList, 'Rata-rata'];
+    const lines = [head.join('\t'), ...siswaList.map((s, i) => [i + 1, s.nama, ...mapelList.map((m) => nilaiRapor(s.id, m) ?? ''), rataRapor(s.id) ?? ''].join('\t'))];
+    const text = lines.join('\n');
+    const done = () => { setCopied(true); setTimeout(() => setCopied(false), 2500); };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    else fallbackCopy(text, done);
+  }
+  function fallbackCopy(text: string, done: () => void) {
+    const ta = document.createElement('textarea'); ta.value = text; document.body.appendChild(ta); ta.select();
+    try { document.execCommand('copy'); done(); } catch { setErr('Gagal menyalin. Coba lagi.'); }
+    document.body.removeChild(ta);
+  }
+  function cetakLeger() {
+    if (!siswaList.length || !mapelList.length) return;
+    const thead = `<tr><th>No</th><th>Nama</th>${mapelList.map((m) => `<th class="num">${escHtml(m)}</th>`).join('')}<th class="num">Rata-rata</th></tr>`;
+    const tbody = siswaList.map((s, i) => `<tr><td>${i + 1}</td><td>${escHtml(s.nama)}</td>${mapelList.map((m) => `<td class="num">${nilaiRapor(s.id, m) ?? '–'}</td>`).join('')}<td class="num">${rataRapor(s.id) ?? '–'}</td></tr>`).join('');
+    cetakLaporanJendela('Leger Nilai Rapor', `Kelas ${kelas} • Semester ${semester === 'ganjil' ? 'Ganjil (Jul–Des)' : 'Genap (Jan–Jun)'} ${tahunAjaran} • Bobot Harian:SAS ${bH}:${bS} • Rentang ${vMin}–${vMax}`, thead, tbody, me);
+  }
+  return (
+    <AkademikShell title="Rapor" sub="Leger nilai rapor hasil katrol rentang MIN–MAX, dari nilai yang sudah diisi di menu Nilai." err={err} toast={toast}>
+      {notReady ? <AkademikNotReady /> : <>
+        <Neo className="formCard">
+          <div className="grid2">
+            <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
+            <label>Semester<select value={semester} onChange={(e) => setSemester(e.target.value)}><option value="ganjil">Ganjil (Juli–Desember)</option><option value="genap">Genap (Januari–Juni)</option></select></label>
+            <label>Tahun Ajaran<select value={tahunAjaran} onChange={(e) => setTahunAjaran(e.target.value)}>{taOptions.map((t) => <option key={t} value={t}>{t}</option>)}</select></label>
+            <label>Bobot Nilai Harian<input type="number" min={0} max={100} inputMode="numeric" value={bobotHarian} onChange={(e) => setBobotHarian(e.target.value)} /></label>
+            <label>Bobot Nilai SAS<input type="number" min={0} max={100} inputMode="numeric" value={bobotSas} onChange={(e) => setBobotSas(e.target.value)} /></label>
+            <label>Nilai MIN<input type="number" min={0} max={100} inputMode="numeric" value={nilaiMin} onChange={(e) => setNilaiMin(e.target.value)} /></label>
+            <label>Nilai MAX<input type="number" min={0} max={100} inputMode="numeric" value={nilaiMax} onChange={(e) => setNilaiMax(e.target.value)} /></label>
+          </div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+            <button className="primary compact" onClick={simpanPengaturan} disabled={busy}><Save size={17} /> Simpan Pengaturan</button>
+            <button className="primary compact" onClick={salinLeger} disabled={!siswaList.length || !mapelList.length}><Copy size={17} /> {copied ? 'Tersalin!' : 'Salin Leger'}</button>
+            <button className="primary compact" onClick={cetakLeger} disabled={!siswaList.length || !mapelList.length}><Printer size={17} /> Cetak Leger</button>
+          </div>
+          <p className="muted" style={{ marginTop: 10 }}>Bobot dan batas MIN/MAX <b>ditulis manual</b> — tabel langsung berubah saat angka diubah. <b>Nilai Harian</b> dari Harian, PR, Tugas, Projek, Portofolio, Sumatif; <b>Nilai SAS</b> dari STS dan SAS. Nilai akhir digabung sesuai bobot, lalu dikatrol: nilai terkecil di kelas menjadi MIN, terbesar menjadi MAX, yang lain sebanding di antaranya. Angka kecil di bawah nilai rapor adalah nilai akhir sebelum katrol. Nilai rapor di bawah KKM mapelnya berwarna merah.</p>
+          {!pengaturanValid && <p className="muted" style={{ marginTop: 6, color: '#b02a35' }}>Pengaturan belum pas: bobot tidak boleh dua-duanya 0, dan Nilai MAX harus lebih besar dari Nilai MIN. Selama belum pas, tabel menampilkan nilai akhir apa adanya.</p>}
+        </Neo>
+        {!kelas && <Neo><p className="muted">Pilih kelas dulu, lalu leger nilai rapor akan muncul.</p></Neo>}
+        {kelas && !siswaList.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}. Tambahkan dulu di menu Data Siswa.</p></Neo>}
+        {kelas && siswaList.length > 0 && !mapelList.length && <Neo><p className="muted">Belum ada nilai untuk kelas {kelas} semester ini. Isi dulu di menu Nilai.</p></Neo>}
+        {siswaList.length > 0 && mapelList.length > 0 && <Neo>
+          <div className="gridAbsenWrap">
+            <table className="gridAbsen gridNilai">
+              <thead><tr>
+                <th className="noCol">No</th>
+                <th className="namaCol">Nama Siswa</th>
+                {mapelList.map((m) => <th key={m}><span className="kolJenis">{m}</span></th>)}
+                <th><span className="kolJenis">Rata-rata</span></th>
+              </tr></thead>
+              <tbody>
+                {siswaList.map((s, i) => (
+                  <tr key={s.id}>
+                    <td className="noCol">{i + 1}</td>
+                    <td className="namaCol"><b>{s.nama}</b><small>NIS {s.nis}</small></td>
+                    {mapelList.map((m) => {
+                      const rapor = nilaiRapor(s.id, m);
+                      const akhir = nilaiAkhir(dataMap[`${s.id}|${m}`]);
+                      const kurang = rapor !== null && rapor < (kkmMap[m] ?? 75);
+                      return (
+                        <td key={m}>
+                          {rapor === null ? <span className="liburMark">–</span> : <>
+                            <span className={`raporVal${kurang ? ' kurang' : ''}`}>{rapor}</span>
+                            {akhir !== null && <small className="raporAsli">asli {Math.round(akhir)}</small>}
+                          </>}
+                        </td>
+                      );
+                    })}
+                    <td><span className="raporVal">{rataRapor(s.id) ?? '–'}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </Neo>}
+      </>}
+    </AkademikShell>
+  );
+}
+
 function JurnalPage() {
   const [list, setList] = useState<Any[]>([]);
   const [kelas, setKelas] = useState('');
@@ -1411,6 +1589,7 @@ function App() {
         {page === 'siswa' && <SiswaPage />}
         {page === 'absen' && <AbsenPage />}
         {page === 'nilai' && <NilaiPage />}
+        {page === 'rapor' && <RaporPage />}
         {page === 'jurnal' && <JurnalPage />}
         {page === 'profile' && <Profile />}
         {page === 'admin' && <AdminUsers />}

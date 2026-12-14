@@ -282,6 +282,32 @@ CREATE TABLE IF NOT EXISTS kkm_mapel (
 
 Tanpa migrasi 0014, penanda merah tetap bekerja dengan KKM bawaan 75 — hanya mengubah KKM-nya yang belum bisa disimpan. File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles.css`, dan migrasi baru `migrations/0014_kkm.sql`.
 
+### Menu Rapor: katrol rentang nilai (MIN–MAX)
+
+Menu baru **Rapor** di sidebar, untuk leger nilai rapor hasil katrol:
+
+1. Pilih **Kelas, Semester, Tahun Ajaran** — leger langsung muncul: baris siswa, kolom mata pelajaran, isinya nilai rapor hasil katrol plus rata-ratanya. Angka kecil di bawahnya adalah nilai akhir sebelum katrol.
+2. **Bobot Nilai Harian, Bobot Nilai SAS, Nilai MIN, dan Nilai MAX ditulis manual** — tabel langsung berubah saat angka diubah, jadi bisa coba-coba dulu. Klik **Simpan Pengaturan** supaya angkanya awet. Bawaannya bobot 60:40, MIN 75, MAX 95.
+3. Cara hitungnya: **Nilai Harian** = rata-rata Harian, PR, Tugas, Projek, Portofolio, Sumatif. **Nilai SAS** = rata-rata STS dan SAS. Nilai akhir digabung sesuai bobot, lalu dikatrol per mapel:
+   `Nilai Rapor = Min + ((Nilai − Terkecil) ÷ (Terbesar − Terkecil)) × (Max − Min)`
+   Nilai terkecil di kelas menjadi MIN, terbesar menjadi MAX, yang lain sebanding di antaranya — urutan tidak berubah dan tidak ada yang menyalip. Nilai rapor di bawah KKM mapelnya berwarna merah.
+4. **Salin Leger** menyalin tabel untuk spreadsheet, **Cetak Leger** mencetaknya lengkap dengan keterangan bobot dan rentangnya.
+
+Menyimpan pengaturan butuh tabel baru — jalankan migrasi **0015** sekali di D1 Console, tempel SQL bersih ini saja:
+
+```sql
+CREATE TABLE IF NOT EXISTS rapor_pengaturan (
+  user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+  bobot_harian INTEGER NOT NULL DEFAULT 60,
+  bobot_sas INTEGER NOT NULL DEFAULT 40,
+  nilai_min INTEGER NOT NULL DEFAULT 75,
+  nilai_max INTEGER NOT NULL DEFAULT 95,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+```
+
+Tanpa migrasi 0015, leger tetap bisa dipakai dengan angka yang ditulis manual — hanya menyimpannya yang belum bisa. File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles.css`, dan migrasi baru `migrations/0015_rapor.sql`.
+
 ### Impor Data Siswa dari Excel
 
 Di halaman **Data Siswa**, di bawah form tambah manual, ada kartu **Impor dari Excel**:
