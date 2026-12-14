@@ -1454,9 +1454,11 @@ function RaporPage() {
           <button className={tab === 'leger' ? 'active' : ''} onClick={() => setTab('leger')}>Leger &amp; Katrol</button>
           <button className={tab === 'tp' ? 'active' : ''} onClick={() => setTab('tp')}>Input TP</button>
           <button className={tab === 'ekspor' ? 'active' : ''} onClick={() => setTab('ekspor')}>Ekspor Nilai Rapor</button>
+          <button className={tab === 'catatan' ? 'active' : ''} onClick={() => setTab('catatan')}>Catatan Siswa</button>
         </div>
         {tab === 'tp' && <TpTab say={say} setErr={setErr} />}
         {tab === 'ekspor' && <EksporRaporTab kelas={kelas} setKelas={setKelas} semester={semester} setSemester={setSemester} tahunAjaran={tahunAjaran} setTahunAjaran={setTahunAjaran} taOptions={taOptions} nilaiRapor={nilaiRapor} say={say} setErr={setErr} />}
+        {tab === 'catatan' && <CatatanTab kelas={kelas} setKelas={setKelas} semester={semester} setSemester={setSemester} tahunAjaran={tahunAjaran} setTahunAjaran={setTahunAjaran} taOptions={taOptions} siswaList={siswaList} mapelList={mapelList} nilaiRapor={nilaiRapor} rataRapor={rataRapor} me={me} say={say} setErr={setErr} />}
         {tab === 'leger' && <>
         <Neo className="formCard">
           <div className="grid2">
@@ -1758,6 +1760,125 @@ function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, s
         </table>
       </div>
     </Neo>}
+  </>;
+}
+
+// Tab Catatan Siswa: catatan rapor per anak, bisa dibuatkan AI
+// (Groq) dari ringkasan nilai rapor hasil katrol + kehadiran semester
+// ini. Kalimatnya agak panjang (satu paragraf). Hasil AI draf — guru
+// mengubah dulu, lalu menyimpan.
+function CatatanTab({ kelas, setKelas, semester, setSemester, tahunAjaran, setTahunAjaran, taOptions, siswaList, mapelList, nilaiRapor, rataRapor, me, say, setErr }: Any) {
+  const [catatanMap, setCatatanMap] = useState<Record<string, string>>({});
+  const [absenMap, setAbsenMap] = useState<Record<string, Any>>({});
+  const [catatanNotReady, setCatatanNotReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [busySatu, setBusySatu] = useState('');
+  async function load() {
+    if (!kelas) return;
+    try {
+      const j = await api(`/api/rapor/catatan?kelas=${encodeURIComponent(kelas)}&semester=${semester}&tahun_ajaran=${encodeURIComponent(tahunAjaran)}`);
+      const cm: Record<string, string> = {};
+      (j.catatan || []).forEach((x: Any) => { cm[x.siswa_id] = x.catatan; });
+      setCatatanMap(cm);
+    } catch (e: any) { if (e.message === 'CATATAN_BELUM_SIAP') setCatatanNotReady(true); else setErr(e.message); }
+    try {
+      const a = await api(`/api/absen/rekap?kelas=${encodeURIComponent(kelas)}&semester=${semester}&tahun_ajaran=${encodeURIComponent(tahunAjaran)}`);
+      const am: Record<string, Any> = {};
+      (a.data || []).forEach((x: Any) => { am[x.siswa_id] = x; });
+      setAbsenMap(am);
+    } catch { setAbsenMap({}); }
+  }
+  useEffect(() => { load(); }, [kelas, semester, tahunAjaran]);
+  function ringkasan(s: Any) {
+    const nilai = mapelList
+      .map((m: string) => ({ mapel: m, nilai: nilaiRapor(s.id, m) }))
+      .filter((x: Any) => x.nilai !== null)
+      .sort((a: Any, b: Any) => b.nilai - a.nilai);
+    const bagian = [`Nama: ${s.nama}`];
+    const rata = rataRapor(s.id);
+    if (rata !== null) bagian.push(`rata-rata nilai rapor ${rata}`);
+    if (nilai.length) {
+      bagian.push(`terkuat: ${nilai.slice(0, 2).map((x: Any) => `${x.mapel} (${x.nilai})`).join(', ')}`);
+      const terendah = nilai[nilai.length - 1];
+      if (nilai.length > 2) bagian.push(`perlu ditingkatkan: ${terendah.mapel} (${terendah.nilai})`);
+    }
+    const a = absenMap[s.id];
+    if (a && a.total) bagian.push(`kehadiran: hadir ${a.persen}%, sakit ${a.S} hari, izin ${a.I} hari, alfa ${a.A} hari`);
+    return bagian.join('; ');
+  }
+  async function generate(daftar: Any[]) {
+    const items = daftar.map((s) => ({ siswa_id: s.id, nama: s.nama, ringkasan: ringkasan(s) }));
+    const j = await api('/api/rapor/catatan/generate', { method: 'POST', body: JSON.stringify({ items }) });
+    const cm = { ...catatanMap };
+    (j.catatan || []).forEach((x: Any) => { cm[x.siswa_id] = x.catatan; });
+    setCatatanMap(cm);
+    return j;
+  }
+  async function buatkanSemua() {
+    if (!siswaList.length) return;
+    if (Object.values(catatanMap).some((t) => t.trim()) && !confirm('Catatan yang sudah ada akan diganti hasil AI yang baru. Lanjut?')) return;
+    setBusy(true); setErr('');
+    try {
+      const j = await generate(siswaList);
+      say(`Catatan dibuat untuk ${(j.catatan || []).length} siswa${j.gagal ? `, ${j.gagal} gagal — coba lagi` : ''}. Periksa dan ubah seperlunya, lalu klik Simpan Catatan.`);
+    } catch (e: any) { setErr(e.message); }
+    finally { setBusy(false); }
+  }
+  async function buatkanSatu(s: Any) {
+    setBusySatu(s.id); setErr('');
+    try { await generate([s]); say(`Catatan ${s.nama} dibuat ulang.`); }
+    catch (e: any) { setErr(e.message); }
+    finally { setBusySatu(''); }
+  }
+  async function simpan() {
+    setBusy(true); setErr('');
+    try {
+      const items = siswaList.map((s: Any) => ({ siswa_id: s.id, catatan: catatanMap[s.id] || '' }));
+      await api('/api/rapor/catatan', { method: 'POST', body: JSON.stringify({ kelas, semester, tahun_ajaran: tahunAjaran, items }) });
+      say('Catatan rapor tersimpan.');
+    } catch (e: any) { if (e.message === 'CATATAN_BELUM_SIAP') setCatatanNotReady(true); else setErr(e.message); }
+    finally { setBusy(false); }
+  }
+  function salinSemua() {
+    const text = siswaList.map((s: Any) => `${s.nama}\n${catatanMap[s.id] || ''}`).join('\n\n');
+    const done = () => say('Semua catatan tersalin.');
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => setErr('Gagal menyalin. Coba lagi.'));
+    else setErr('Gagal menyalin. Coba lagi.');
+  }
+  function cetak() {
+    if (!siswaList.length) return;
+    const thead = '<tr><th>No</th><th>Nama Siswa</th><th>Catatan Rapor</th></tr>';
+    const tbody = siswaList.map((s: Any, i: number) => `<tr><td>${i + 1}</td><td>${escHtml(s.nama)}</td><td>${escHtml(catatanMap[s.id] || '–')}</td></tr>`).join('');
+    cetakLaporanJendela('Catatan Rapor Siswa', `Kelas ${kelas} • Semester ${semester === 'ganjil' ? 'Ganjil (Jul–Des)' : 'Genap (Jan–Jun)'} ${tahunAjaran}`, thead, tbody, me);
+  }
+  if (catatanNotReady) return <Neo><p className="muted">Fitur catatan butuh migrasi <b>0017</b>. Jalankan SQL migrasi 0017 di D1 Console dulu, lalu buka lagi tab ini.</p></Neo>;
+  return <>
+    <Neo className="formCard">
+      <div className="grid2">
+        <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
+        <label>Semester<select value={semester} onChange={(e) => setSemester(e.target.value)}><option value="ganjil">Ganjil (Juli–Desember)</option><option value="genap">Genap (Januari–Juni)</option></select></label>
+        <label style={{ gridColumn: '1 / -1' }}>Tahun Ajaran<select value={tahunAjaran} onChange={(e) => setTahunAjaran(e.target.value)}>{taOptions.map((t: string) => <option key={t} value={t}>{t}</option>)}</select></label>
+      </div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+        <button className="primary compact" onClick={buatkanSemua} disabled={busy || !siswaList.length}><Sparkles size={17} /> {busy ? 'AI sedang menulis…' : 'Buatkan dengan AI'}</button>
+        <button className="primary compact" onClick={simpan} disabled={busy || !siswaList.length}><Save size={17} /> Simpan Catatan</button>
+        <button className="primary compact" onClick={salinSemua} disabled={!siswaList.length}><Copy size={17} /> Salin Semua</button>
+        <button className="primary compact" onClick={cetak} disabled={!siswaList.length}><Printer size={17} /> Cetak</button>
+      </div>
+      <p className="muted" style={{ marginTop: 10 }}>AI menulis catatan satu paragraf agak panjang untuk tiap anak, dari nilai rapor hasil katrol dan kehadiran semester ini. Hasilnya draf — periksa dan ubah dulu, lalu klik <b>Simpan Catatan</b>. Nama anak dan ringkasan nilainya dikirim ke Groq, sama seperti fitur Buat perangkat.</p>
+    </Neo>
+    {!kelas && <Neo><p className="muted">Pilih kelas dulu.</p></Neo>}
+    {kelas && !siswaList.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}, atau nilai semester ini belum ada. Isi dulu di menu Nilai.</p></Neo>}
+    {siswaList.map((s: Any, i: number) => (
+      <Neo key={s.id}>
+        <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
+          <b style={{ flex: 1 }}>{i + 1}. {s.nama}</b>
+          {rataRapor(s.id) !== null && <span className="badgeTuntas">Rata-rata {rataRapor(s.id)}</span>}
+          <button className="iconBtn" onClick={() => buatkanSatu(s)} disabled={busySatu === s.id}><Sparkles size={15} /> {busySatu === s.id ? 'Menulis…' : 'Buat Ulang'}</button>
+        </div>
+        <textarea rows={5} style={{ marginTop: 10 }} value={catatanMap[s.id] || ''} onChange={(e) => setCatatanMap({ ...catatanMap, [s.id]: e.target.value })} placeholder={`Catatan rapor untuk ${s.nama}…`} />
+      </Neo>
+    ))}
   </>;
 }
 

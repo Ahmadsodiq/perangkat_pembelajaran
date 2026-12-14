@@ -355,6 +355,36 @@ CREATE INDEX IF NOT EXISTS idx_tp_ket_user ON tp_ketercapaian(user_id, kelas, ta
 
 File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles.css`, dan migrasi baru `migrations/0016_tp.sql`.
 
+### Catatan Siswa: catatan rapor dibuatkan AI (Groq)
+
+Tab keempat di menu **Rapor**: **Catatan Siswa**.
+
+1. Pilih Kelas, Semester, Tahun Ajaran.
+2. Klik **Buatkan dengan AI** — Groq menulis catatan satu paragraf agak panjang (4–6 kalimat) untuk tiap anak, dari nilai rapor hasil katrol (mapel terkuat dan yang perlu ditingkatkan) dan kehadiran semester ini. Satu kelas dibuatkan sekali jalan, hemat kuota.
+3. Hasilnya draf: periksa dan ubah di kotak teks tiap anak, atau klik **Buat Ulang** per anak. Lalu **Simpan Catatan**.
+4. **Salin Semua** menyalin seluruh catatan, **Cetak** mencetaknya per kelas.
+
+Nama anak dan ringkasan nilainya dikirim ke Groq, sama seperti fitur Buat perangkat. Kuotanya berbagi dengan fitur Buat — kalau kuota harian habis, coba lagi besoknya.
+
+Menyimpan catatan butuh tabel baru — jalankan migrasi **0017** sekali di D1 Console, tempel SQL bersih ini saja:
+
+```sql
+CREATE TABLE IF NOT EXISTS catatan_rapor (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  siswa_id TEXT NOT NULL REFERENCES siswa(id) ON DELETE CASCADE,
+  kelas TEXT NOT NULL,
+  semester TEXT NOT NULL,
+  tahun_ajaran TEXT NOT NULL,
+  catatan TEXT NOT NULL,
+  updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(user_id, siswa_id, semester, tahun_ajaran)
+);
+CREATE INDEX IF NOT EXISTS idx_catatan_rapor_user ON catatan_rapor(user_id, kelas, semester, tahun_ajaran);
+```
+
+File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, dan migrasi baru `migrations/0017_catatan_rapor.sql`.
+
 ### Impor Data Siswa dari Excel
 
 Di halaman **Data Siswa**, di bawah form tambah manual, ada kartu **Impor dari Excel**:

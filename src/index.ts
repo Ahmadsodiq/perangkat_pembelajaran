@@ -951,12 +951,20 @@ app.get('/api/absen/rekap', async (c) => {
     const kelas = c.req.query('kelas') || '';
     const bulan = c.req.query('bulan') || '';
     const semester = c.req.query('semester') || '';
+    const tahunAjaran = c.req.query('tahun_ajaran') || '';
     if (!kelas) return err(c, 400, 'VALIDATION_ERROR');
     let sql = 'SELECT siswa_id,siswa_nama,status FROM absensi WHERE user_id=? AND kelas=?';
     const args: any[] = [c.get('userId'), kelas];
     if (bulan) { sql += ' AND bulan=?'; args.push(Number(bulan)); }
-    else if (semester === 'ganjil') { sql += ' AND bulan BETWEEN 1 AND 6'; }
-    else if (semester === 'genap') { sql += ' AND bulan BETWEEN 7 AND 12'; }
+    else if (semester && TAHUN_RE.test(tahunAjaran)) {
+      // Semester sama seperti nilai: ganjil Jul-Des, genap Jan-Jun.
+      const thn = Number(tahunAjaran.substring(0, 4));
+      const dari = semester === 'ganjil' ? `${thn}-07-01` : `${thn + 1}-01-01`;
+      const sampai = semester === 'ganjil' ? `${thn}-12-31` : `${thn + 1}-06-30`;
+      sql += ' AND tanggal BETWEEN ? AND ?'; args.push(dari, sampai);
+    }
+    else if (semester === 'ganjil') { sql += ' AND bulan BETWEEN 7 AND 12'; }
+    else if (semester === 'genap') { sql += ' AND bulan BETWEEN 1 AND 6'; }
     let r: any;
     try {
       // Hari libur tidak ikut dihitung di rekap.
@@ -1441,6 +1449,108 @@ app.post('/api/rapor/ketercapaian', async (c) => {
   }
 });
 
+// --- Catatan rapor per siswa ---
+// Catatan bisa dibuatkan Groq dari ringkasan nilai rapor + kehadiran
+// yang disusun frontend. Kalimatnya agak panjang: satu paragraf
+// 4-6 kalimat. Diproses per kelompok 6 anak supaya JSON hasil tidak
+// terpotong dan kuota AI hemat. Hasilnya draf — guru mengubah lalu
+// menyimpan lewat POST /api/rapor/catatan.
+app.get('/api/rapor/catatan', async (c) => {
+  const kelas = c.req.query('kelas') || '';
+  const semester = c.req.query('semester') || '';
+  const tahunAjaran = c.req.query('tahun_ajaran') || '';
+  if (!kelas || !['ganjil', 'genap'].includes(semester) || !TAHUN_RE.test(tahunAjaran)) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const r = await c.env.DB.prepare(
+      'SELECT siswa_id,catatan FROM catatan_rapor WHERE user_id=? AND kelas=? AND semester=? AND tahun_ajaran=?',
+    ).bind(c.get('userId'), kelas, semester, tahunAjaran).all();
+    return c.json({ catatan: r.results || [] });
+  } catch (e) {
+    if (tpTablesMissing(e)) return err(c, 503, 'CATATAN_BELUM_SIAP');
+    throw e;
+  }
+});
+app.post('/api/rapor/catatan', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const kelas = String(b.kelas || '').trim();
+  const semester = String(b.semester || '');
+  const tahunAjaran = String(b.tahun_ajaran || '');
+  const items: any[] = Array.isArray(b.items) ? b.items : [];
+  if (!kelas || !['ganjil', 'genap'].includes(semester) || !TAHUN_RE.test(tahunAjaran) || !items.length || items.length > 100) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const roster = await c.env.DB.prepare('SELECT id FROM siswa WHERE user_id=? AND kelas=?').bind(c.get('userId'), kelas).all();
+    const siswaOk = new Set((roster.results || []).map((r: any) => r.id));
+    const stmts: any[] = [];
+    for (const it of items) {
+      if (!siswaOk.has(it.siswa_id)) return err(c, 400, 'VALIDATION_ERROR');
+      const teks = String(it.catatan || '').trim();
+      if (teks.length > 2000) return err(c, 400, 'VALIDATION_ERROR');
+      if (!teks) {
+        stmts.push(c.env.DB.prepare(
+          'DELETE FROM catatan_rapor WHERE user_id=? AND siswa_id=? AND semester=? AND tahun_ajaran=?',
+        ).bind(c.get('userId'), it.siswa_id, semester, tahunAjaran));
+      } else {
+        stmts.push(c.env.DB.prepare(
+          `INSERT INTO catatan_rapor(id,user_id,siswa_id,kelas,semester,tahun_ajaran,catatan) VALUES(?,?,?,?,?,?,?)
+           ON CONFLICT(user_id,siswa_id,semester,tahun_ajaran) DO UPDATE SET catatan=excluded.catatan, kelas=excluded.kelas, updated_at=CURRENT_TIMESTAMP`,
+        ).bind(crypto.randomUUID(), c.get('userId'), it.siswa_id, kelas, semester, tahunAjaran, teks));
+      }
+    }
+    for (let i = 0; i < stmts.length; i += 200) await c.env.DB.batch(stmts.slice(i, i + 200));
+    return c.json({ success: true, tersimpan: stmts.length });
+  } catch (e) {
+    if (tpTablesMissing(e)) return err(c, 503, 'CATATAN_BELUM_SIAP');
+    throw e;
+  }
+});
+app.post('/api/rapor/catatan/generate', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const items: any[] = Array.isArray(b.items) ? b.items : [];
+  if (!items.length || items.length > 40) return err(c, 400, 'VALIDATION_ERROR');
+  for (const it of items) {
+    if (!it.siswa_id || !String(it.nama || '').trim() || String(it.ringkasan || '').length > 700) return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const hasil: any[] = [];
+  let gagal = 0;
+  let lastErr: any = null;
+  for (let i = 0; i < items.length; i += 6) {
+    const grup = items.slice(i, i + 6);
+    let r: any = null;
+    try {
+      r = await reserve(c.env.DB, c.get('userId'));
+      const daftar = grup.map((it, j) => `${j + 1}. ${it.ringkasan}`).join('\n');
+      const g = await groq(
+        c.env,
+        r.cfg,
+        `Buatkan catatan rapor untuk ${grup.length} siswa Kelas 1 SD berikut.\n\n${daftar}\n\nKembalikan JSON: {"catatan":[{"no":1,"teks":"..."}]} dengan nomor sesuai urutan di atas.`,
+        'Anda wali kelas 1 SD yang menulis catatan rapor untuk orang tua. Untuk tiap siswa tulis SATU paragraf agak panjang, 4 sampai 6 kalimat (sekitar 70-100 kata), bahasa Indonesia yang hangat, positif, dan membangun. Sebut nama panggilan anak (nama depan). Isi paragraf: perkembangan dan kekuatan anak dari mata pelajaran terkuatnya, sikap dan kehadiran bila datanya ada, satu hal yang masih perlu dilatih dari mata pelajaran terendahnya lengkap dengan saran konkret yang bisa dilakukan orang tua di rumah, lalu penutup berisi motivasi dan terima kasih atas dukungan orang tua. Jangan menyebut angka nilai. Jangan mengarang data di luar ringkasan yang diberikan. Kembalikan hanya JSON valid {"catatan":[{"no":1,"teks":"..."}]}.',
+      );
+      await finish(c.env.DB, r.id, g);
+      const arr: any[] = Array.isArray(g.data.catatan) ? g.data.catatan : [];
+      grup.forEach((it, j) => {
+        const found = arr.find((x) => Number(x.no) === j + 1) || arr[j];
+        const teks = String(found?.teks || '').trim();
+        if (teks) hasil.push({ siswa_id: it.siswa_id, catatan: teks });
+        else gagal++;
+      });
+    } catch (e: any) {
+      gagal += grup.length;
+      lastErr = e;
+      if (r) {
+        await c.env.DB.prepare("UPDATE ai_usage SET status='failed',error_code=? WHERE id=?")
+          .bind(String(e.message || 'ERROR').slice(0, 100), r.id).run();
+      }
+      const msg = String(e.message || '');
+      if (msg.includes('QUOTA') || msg.includes('LIMIT')) break;
+    }
+  }
+  if (!hasil.length && lastErr) return quotaError(c, lastErr);
+  await audit(c.env.DB, c.get('userId'), 'catatan_rapor_generate', 'catatan_rapor', String(items.length));
+  return c.json({ success: true, catatan: hasil, gagal });
+});
+
 // --- Jurnal Mengajar ---
 app.get('/api/jurnal', async (c) => {
   try {
@@ -1734,7 +1844,7 @@ async function reserve(db: D1Database, userId: string) {
   return { id, cfg };
 }
 
-async function groq(env: Env, cfg: any, prompt: string) {
+async function groq(env: Env, cfg: any, prompt: string, system?: string) {
   const r = await fetch('https://api.groq.com/openai/v1/chat/completions', {
     method: 'POST',
     headers: {
@@ -1747,6 +1857,7 @@ async function groq(env: Env, cfg: any, prompt: string) {
         {
           role: 'system',
           content:
+            system ||
             'Anda membantu guru Kelas 1 SD menyusun perangkat pembelajaran. Gunakan CP yang diberikan dan kembalikan JSON valid dengan judul, tujuan_pembelajaran, kegiatan_pendahuluan, kegiatan_inti, kegiatan_penutup, asesmen, remedial, pengayaan, refleksi_guru, refleksi_siswa.',
         },
         { role: 'user', content: prompt },
