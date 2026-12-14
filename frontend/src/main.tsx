@@ -1353,6 +1353,7 @@ function RaporPage() {
   const [bobotSas, setBobotSas] = useState('40');
   const [nilaiMin, setNilaiMin] = useState('75');
   const [nilaiMax, setNilaiMax] = useState('95');
+  const [tab, setTab] = useState('leger');
   const [loadedKey, setLoadedKey] = useState('');
   const [copied, setCopied] = useState(false);
   const [err, setErr] = useState('');
@@ -1449,6 +1450,14 @@ function RaporPage() {
   return (
     <AkademikShell title="Rapor" sub="Leger nilai rapor hasil katrol rentang MIN–MAX, dari nilai yang sudah diisi di menu Nilai." err={err} toast={toast}>
       {notReady ? <AkademikNotReady /> : <>
+        <div className="waliTabs">
+          <button className={tab === 'leger' ? 'active' : ''} onClick={() => setTab('leger')}>Leger &amp; Katrol</button>
+          <button className={tab === 'tp' ? 'active' : ''} onClick={() => setTab('tp')}>Input TP</button>
+          <button className={tab === 'ekspor' ? 'active' : ''} onClick={() => setTab('ekspor')}>Ekspor Nilai Rapor</button>
+        </div>
+        {tab === 'tp' && <TpTab say={say} setErr={setErr} />}
+        {tab === 'ekspor' && <EksporRaporTab kelas={kelas} setKelas={setKelas} semester={semester} setSemester={setSemester} tahunAjaran={tahunAjaran} setTahunAjaran={setTahunAjaran} taOptions={taOptions} nilaiRapor={nilaiRapor} say={say} setErr={setErr} />}
+        {tab === 'leger' && <>
         <Neo className="formCard">
           <div className="grid2">
             <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
@@ -1510,9 +1519,246 @@ function RaporPage() {
             </table>
           </div>
         </Neo>}
+        </>}
       </>}
     </AkademikShell>
   );
+}
+
+// Tab Input TP: daftar Tujuan Pembelajaran per mapel (format impor
+// e-Rapor). Tambah manual atau impor Excel (Tingkat | Fase | Semester |
+// Tujuan Pembelajaran maksimal 100 karakter). Kode TP otomatis:
+// TP.{tingkat}{semester}{nomor}, misalnya TP.111.
+function TpTab({ say, setErr }: { say: (m: string) => void; setErr: (m: string) => void }) {
+  const [mapel, setMapel] = useState('Bahasa Indonesia');
+  const [tingkat, setTingkat] = useState('1');
+  const [fase, setFase] = useState('A');
+  const [semesterTp, setSemesterTp] = useState('1');
+  const [teks, setTeks] = useState('');
+  const [list, setList] = useState<Any[]>([]);
+  const [preview, setPreview] = useState<Any[]>([]);
+  const [tpNotReady, setTpNotReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  async function load() {
+    try {
+      const j = await api(`/api/rapor/tp?mapel=${encodeURIComponent(mapel)}&tingkat=${tingkat}&semester=${semesterTp}`);
+      setList(j.tp || []);
+    } catch (e: any) { if (e.message === 'TP_BELUM_SIAP') setTpNotReady(true); else setErr(e.message); }
+  }
+  useEffect(() => { load(); }, [mapel, tingkat, semesterTp]);
+  async function tambah(ev: any) {
+    ev.preventDefault();
+    if (!teks.trim()) return;
+    if (teks.trim().length > 100) { setErr('Teks TP maksimal 100 karakter.'); return; }
+    setBusy(true); setErr('');
+    try {
+      await api('/api/rapor/tp', { method: 'POST', body: JSON.stringify({ mapel, tingkat: Number(tingkat), fase, semester: Number(semesterTp), teks: teks.trim() }) });
+      setTeks(''); say('TP ditambahkan.'); load();
+    } catch (e: any) { if (e.message === 'TP_BELUM_SIAP') setTpNotReady(true); else setErr(e.message); }
+    finally { setBusy(false); }
+  }
+  async function hapus(t: Any) {
+    if (!confirm(`Hapus TP.${t.tingkat}${t.semester}${t.nomor}?\n\n${t.teks}\n\nKetercapaian siswa untuk TP ini ikut terhapus dan nomor TP sesudahnya bergeser.`)) return;
+    try { await api(`/api/rapor/tp/${t.id}`, { method: 'DELETE' }); say('TP dihapus.'); load(); }
+    catch (e: any) { setErr(e.message); }
+  }
+  async function pilihFile(ev: any) {
+    const file = ev.target.files?.[0];
+    ev.target.value = '';
+    if (!file) return;
+    setErr('');
+    try {
+      const XLSX = await loadXLSX();
+      const buf = await file.arrayBuffer();
+      const wb = XLSX.read(buf, { type: 'array' });
+      const ws = wb.Sheets[wb.SheetNames[0]];
+      const aoa: any[][] = XLSX.utils.sheet_to_json(ws, { header: 1, defval: '' });
+      const headIdx = aoa.findIndex((row) => row.some((c) => String(c).toUpperCase().includes('TUJUAN PEMBELAJARAN')));
+      if (headIdx < 0) { setErr('Format tidak dikenali: kepala tabel "TUJUAN PEMBELAJARAN" tidak ditemukan.'); return; }
+      const head = aoa[headIdx].map((c) => String(c).toUpperCase());
+      const colTingkat = head.findIndex((h) => h.includes('TINGKAT'));
+      const colFase = head.findIndex((h) => h.includes('FASE'));
+      const colSemester = head.findIndex((h) => h.includes('SEMESTER'));
+      const colTeks = head.findIndex((h) => h.includes('TUJUAN'));
+      const items = aoa.slice(headIdx + 1)
+        .map((row) => ({
+          tingkat: Number(row[colTingkat]) || Number(tingkat),
+          fase: String(row[colFase] || fase).trim().toUpperCase() || fase,
+          semester: Number(row[colSemester]) || Number(semesterTp),
+          teks: String(row[colTeks] || '').trim(),
+        }))
+        .filter((it) => it.teks);
+      if (!items.length) { setErr('Tidak ada baris TP di file itu.'); return; }
+      setPreview(items);
+    } catch (e: any) { setErr('Gagal membaca file: ' + e.message); }
+  }
+  async function impor() {
+    setBusy(true); setErr('');
+    try {
+      const j = await api('/api/rapor/tp/bulk', { method: 'POST', body: JSON.stringify({ mapel, items: preview }) });
+      setPreview([]);
+      say(`Impor selesai: ${j.masuk} TP masuk${j.gagal ? `, ${j.gagal} gagal (periksa teks maksimal 100 karakter)` : ''}.`);
+      load();
+    } catch (e: any) { if (e.message === 'TP_BELUM_SIAP') setTpNotReady(true); else setErr(e.message); }
+    finally { setBusy(false); }
+  }
+  if (tpNotReady) return <Neo><p className="muted">Fitur TP butuh migrasi <b>0016</b>. Jalankan SQL migrasi 0016 di D1 Console dulu, lalu buka lagi tab ini.</p></Neo>;
+  return <>
+    <Neo className="formCard">
+      <div className="grid2">
+        <label>Mata Pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}>{MAPEL_LIST.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+        <label>Tingkat<select value={tingkat} onChange={(e) => setTingkat(e.target.value)}>{[1, 2, 3, 4, 5, 6].map((t) => <option key={t} value={t}>Kelas {t}</option>)}</select></label>
+        <label>Fase<select value={fase} onChange={(e) => setFase(e.target.value)}><option value="A">A</option><option value="B">B</option><option value="C">C</option></select></label>
+        <label>Semester<select value={semesterTp} onChange={(e) => setSemesterTp(e.target.value)}><option value="1">1 (Ganjil)</option><option value="2">2 (Genap)</option></select></label>
+      </div>
+      <form onSubmit={tambah}>
+        <label>Tujuan Pembelajaran <span className="muted">({teks.trim().length}/100 karakter)</span>
+          <input value={teks} onChange={(e) => setTeks(e.target.value)} placeholder="Contoh: Membaca dan menulis suku kata yang diawali dengan huruf 'k'." />
+        </label>
+        <button className="primary compact" disabled={busy || !teks.trim()}><PlusCircle size={17} /> Tambah TP</button>
+      </form>
+      <p className="muted" style={{ marginTop: 14 }}>Atau impor dari Excel dengan format <b>Tingkat | Fase | Semester | Tujuan Pembelajaran</b> — mapelnya mengikuti pilihan di atas.</p>
+      <label className="primary compact" style={{ display: 'inline-flex', cursor: 'pointer', alignItems: 'center', gap: 7 }}>
+        <FolderOpen size={17} /> Pilih File Excel TP
+        <input type="file" accept=".xlsx,.xls,.csv" onChange={pilihFile} style={{ display: 'none' }} />
+      </label>
+      {preview.length > 0 && <>
+        <p className="muted" style={{ marginTop: 12 }}><b>{preview.length} TP</b> siap diimpor ke {mapel}:</p>
+        <div className="gridAbsenWrap" style={{ maxHeight: 260 }}>
+          <table className="gridAbsen gridNilai">
+            <thead><tr><th>Tingkat</th><th>Fase</th><th>Semester</th><th style={{ textAlign: 'left' }}>Tujuan Pembelajaran</th></tr></thead>
+            <tbody>{preview.map((p, i) => <tr key={i}><td>{p.tingkat}</td><td>{p.fase}</td><td>{p.semester}</td><td style={{ textAlign: 'left', whiteSpace: 'normal' }}>{p.teks}{p.teks.length > 100 && <span style={{ color: '#b02a35', fontWeight: 800 }}> ({p.teks.length} karakter, akan gagal)</span>}</td></tr>)}</tbody>
+          </table>
+        </div>
+        <div style={{ display: 'flex', gap: 10, marginTop: 10, flexWrap: 'wrap' }}>
+          <button className="primary compact" onClick={impor} disabled={busy}><Check size={17} /> Impor {preview.length} TP</button>
+          <button className="primary compact" onClick={() => setPreview([])}>Batal</button>
+        </div>
+      </>}
+    </Neo>
+    <Neo>
+      <h3 style={{ marginTop: 0 }}>TP {mapel} — Tingkat {tingkat}, Semester {semesterTp}</h3>
+      {!list.length && <p className="muted">Belum ada TP untuk pilihan ini. Tambahkan manual atau impor dari Excel di atas.</p>}
+      {list.map((t) => (
+        <div key={t.id} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
+          <span className="badgeTuntas">TP.{t.tingkat}{t.semester}{t.nomor}</span>
+          <span style={{ flex: 1 }}>{t.teks}<small className="raporAsli">Fase {t.fase}</small></span>
+          <button className="iconBtn" onClick={() => hapus(t)} title="Hapus TP"><Trash2 size={16} /></button>
+        </div>
+      ))}
+    </Neo>
+  </>;
+}
+
+// Tab Ekspor Nilai Rapor: nilai rapor hasil katrol + ketercapaian TP
+// (T/R per siswa), diunduh sebagai Excel format impor e-Rapor.
+function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, setTahunAjaran, taOptions, nilaiRapor, say, setErr }: Any) {
+  const [mapel, setMapel] = useState('Bahasa Indonesia');
+  const [siswaList, setSiswaList] = useState<Any[]>([]);
+  const [tpList, setTpList] = useState<Any[]>([]);
+  const [ket, setKet] = useState<Record<string, string>>({});
+  const [tpNotReady, setTpNotReady] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const semesterTp = semester === 'ganjil' ? 1 : 2;
+  const tingkat = parseInt(kelas, 10) || 1;
+  async function load() {
+    if (!kelas) return;
+    try {
+      const j = await api(`/api/rapor/ketercapaian?kelas=${encodeURIComponent(kelas)}&mapel=${encodeURIComponent(mapel)}&tingkat=${tingkat}&semester=${semesterTp}&tahun_ajaran=${encodeURIComponent(tahunAjaran)}`);
+      setSiswaList(j.siswa || []);
+      setTpList(j.tp || []);
+      const km: Record<string, string> = {};
+      (j.ketercapaian || []).forEach((k: Any) => { km[`${k.siswa_id}|${k.tp_id}`] = k.nilai; });
+      setKet(km);
+    } catch (e: any) { if (e.message === 'TP_BELUM_SIAP') setTpNotReady(true); else setErr(e.message); }
+  }
+  useEffect(() => { load(); }, [kelas, mapel, semester, tahunAjaran]);
+  function nilaiKet(sid: string, tpid: string) { return ket[`${sid}|${tpid}`] || 'T'; }
+  async function simpan() {
+    setBusy(true); setErr('');
+    try {
+      const items = siswaList.flatMap((s) => tpList.map((t) => ({ siswa_id: s.id, tp_id: t.id, nilai: nilaiKet(s.id, t.id) })));
+      await api('/api/rapor/ketercapaian', { method: 'POST', body: JSON.stringify({ kelas, tahun_ajaran: tahunAjaran, items }) });
+      say('Ketercapaian TP tersimpan.');
+    } catch (e: any) { if (e.message === 'TP_BELUM_SIAP') setTpNotReady(true); else setErr(e.message); }
+    finally { setBusy(false); }
+  }
+  async function unduhExcel() {
+    setErr('');
+    try {
+      const XLSX = await loadXLSX();
+      const judul = `FORMAT IMPORT NILAI RAPOR ${mapel.toUpperCase()}, KELAS ${kelas.toUpperCase()}`;
+      const aoa: any[][] = [
+        [judul],
+        [],
+        ['NO', 'NISN', 'NAMA SISWA', 'NILAI RAPOR', 'TINGKAT KETERCAPAIAN TP', ...tpList.slice(1).map(() => ''), 'VALIDASI'],
+        ['', '', '', '', ...tpList.map((t) => `TP.${t.tingkat}${t.semester}${t.nomor}`), 'NILAI'],
+        ...siswaList.map((s, i) => {
+          const rapor = nilaiRapor(s.id, mapel);
+          return [i + 1, s.nis || '', String(s.nama || '').toUpperCase(), rapor ?? '', ...tpList.map((t) => nilaiKet(s.id, t.id)), rapor === null ? '' : 'Valid'];
+        }),
+      ];
+      const ws = XLSX.utils.aoa_to_sheet(aoa);
+      ws['!merges'] = [
+        { s: { r: 0, c: 0 }, e: { r: 0, c: 5 + tpList.length } },
+        { s: { r: 2, c: 4 }, e: { r: 2, c: 3 + tpList.length } },
+      ];
+      ws['!cols'] = [{ wch: 6 }, { wch: 16 }, { wch: 34 }, { wch: 13 }, ...tpList.map(() => ({ wch: 10 })), { wch: 12 }];
+      const wb = XLSX.utils.book_new();
+      XLSX.utils.book_append_sheet(wb, ws, 'Nilai Rapor');
+      const slug = (x: string) => x.toLowerCase().replace(/[^a-z0-9]+/g, '-');
+      XLSX.writeFile(wb, `format-import-nilai-rapor-${slug(mapel)}-${slug(kelas)}.xlsx`);
+      say('File Excel nilai rapor diunduh.');
+    } catch (e: any) { setErr('Gagal membuat file: ' + e.message); }
+  }
+  if (tpNotReady) return <Neo><p className="muted">Fitur TP butuh migrasi <b>0016</b>. Jalankan SQL migrasi 0016 di D1 Console dulu, lalu buka lagi tab ini.</p></Neo>;
+  return <>
+    <Neo className="formCard">
+      <div className="grid2">
+        <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
+        <label>Mata Pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}>{MAPEL_LIST.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+        <label>Semester<select value={semester} onChange={(e) => setSemester(e.target.value)}><option value="ganjil">Ganjil (Juli–Desember)</option><option value="genap">Genap (Januari–Juni)</option></select></label>
+        <label>Tahun Ajaran<select value={tahunAjaran} onChange={(e) => setTahunAjaran(e.target.value)}>{taOptions.map((t: string) => <option key={t} value={t}>{t}</option>)}</select></label>
+      </div>
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
+        <button className="primary compact" onClick={simpan} disabled={busy || !siswaList.length || !tpList.length}><Save size={17} /> Simpan Ketercapaian</button>
+        <button className="primary compact" onClick={unduhExcel} disabled={!siswaList.length || !tpList.length}><FolderOpen size={17} /> Unduh Excel Format Impor</button>
+      </div>
+      <p className="muted" style={{ marginTop: 10 }}>Nilai rapor diambil dari hasil katrol di tab <b>Leger &amp; Katrol</b> dengan bobot dan batas yang sama. Ketercapaian tiap TP diisi <b>T</b> atau <b>R</b> per siswa, lalu klik Simpan. Kolom NISN mengambil NIS dari Data Siswa — kalau masih kosong, bisa diisi menyusul di file Excel-nya.</p>
+    </Neo>
+    {!kelas && <Neo><p className="muted">Pilih kelas dulu.</p></Neo>}
+    {kelas && !tpList.length && <Neo><p className="muted">Belum ada TP {mapel} tingkat {tingkat} semester {semesterTp}. Isi dulu di tab <b>Input TP</b>.</p></Neo>}
+    {kelas && tpList.length > 0 && !siswaList.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}.</p></Neo>}
+    {siswaList.length > 0 && tpList.length > 0 && <Neo>
+      <div className="gridAbsenWrap">
+        <table className="gridAbsen gridNilai">
+          <thead><tr>
+            <th className="noCol">No</th>
+            <th className="namaCol">Nama Siswa</th>
+            <th><span className="kolJenis">Nilai Rapor</span></th>
+            {tpList.map((t) => <th key={t.id} title={t.teks}><span className="kolJenis">TP.{t.tingkat}{t.semester}{t.nomor}</span></th>)}
+          </tr></thead>
+          <tbody>
+            {siswaList.map((s, i) => (
+              <tr key={s.id}>
+                <td className="noCol">{i + 1}</td>
+                <td className="namaCol"><b>{s.nama}</b><small>NIS {s.nis}</small></td>
+                <td><span className="raporVal">{nilaiRapor(s.id, mapel) ?? '–'}</span></td>
+                {tpList.map((t) => (
+                  <td key={t.id}>
+                    <select className={`ketSel ${nilaiKet(s.id, t.id)}`} value={nilaiKet(s.id, t.id)} onChange={(e) => setKet({ ...ket, [`${s.id}|${t.id}`]: e.target.value })}>
+                      <option value="T">T</option>
+                      <option value="R">R</option>
+                    </select>
+                  </td>
+                ))}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </Neo>}
+  </>;
 }
 
 function JurnalPage() {

@@ -308,6 +308,53 @@ CREATE TABLE IF NOT EXISTS rapor_pengaturan (
 
 Tanpa migrasi 0015, leger tetap bisa dipakai dengan angka yang ditulis manual — hanya menyimpannya yang belum bisa. File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles.css`, dan migrasi baru `migrations/0015_rapor.sql`.
 
+### Input TP dan Ekspor Nilai Rapor (format impor e-Rapor)
+
+Menu **Rapor** sekarang punya 3 tab: **Leger & Katrol**, **Input TP**, dan **Ekspor Nilai Rapor**.
+
+**Tab Input TP** — daftar Tujuan Pembelajaran per mata pelajaran:
+1. Pilih Mata Pelajaran, Tingkat, Fase, dan Semester.
+2. Tambah manual: tulis teks TP-nya (maksimal 100 karakter, ada penghitungnya), klik **Tambah TP**. Kode TP dibuat otomatis, misalnya TP.111 untuk tingkat 1 semester 1 TP pertama.
+3. Atau **impor dari Excel** dengan format Tingkat | Fase | Semester | Tujuan Pembelajaran — pratinjaunya tampil dulu, baru klik Impor. Mapelnya mengikuti pilihan di atas.
+4. TP yang dihapus membuat nomor sesudahnya bergeser supaya kode tetap berurutan.
+
+**Tab Ekspor Nilai Rapor** — untuk file impor nilai rapor e-Rapor:
+1. Pilih Kelas, Mata Pelajaran, Semester, Tahun Ajaran. Tingkat TP diambil dari angka pertama nama kelas (kelas 1B → tingkat 1).
+2. Tabel siswa muncul dengan **Nilai Rapor** hasil katrol dari tab Leger dan kolom ketercapaian tiap TP. Isi **T** atau **R** per siswa, lalu **Simpan Ketercapaian**.
+3. **Unduh Excel Format Impor** menghasilkan file sesuai format impor nilai rapor: judul, NO, NISN, Nama Siswa, Nilai Rapor, kolom TP.111 dan seterusnya, Validasi Nilai. Kolom NISN mengambil NIS dari Data Siswa — kalau masih kosong, isi menyusul di file Excel-nya.
+
+Fitur TP butuh tabel baru — jalankan migrasi **0016** sekali di D1 Console, tempel SQL bersih ini saja:
+
+```sql
+CREATE TABLE IF NOT EXISTS tp (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  mapel TEXT NOT NULL,
+  tingkat INTEGER NOT NULL DEFAULT 1,
+  fase TEXT NOT NULL DEFAULT 'A',
+  semester INTEGER NOT NULL DEFAULT 1,
+  nomor INTEGER NOT NULL DEFAULT 1,
+  teks TEXT NOT NULL,
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(user_id, mapel, tingkat, semester, nomor)
+);
+CREATE INDEX IF NOT EXISTS idx_tp_user ON tp(user_id, mapel, tingkat, semester, nomor);
+CREATE TABLE IF NOT EXISTS tp_ketercapaian (
+  id TEXT PRIMARY KEY,
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  siswa_id TEXT NOT NULL REFERENCES siswa(id) ON DELETE CASCADE,
+  tp_id TEXT NOT NULL REFERENCES tp(id) ON DELETE CASCADE,
+  kelas TEXT NOT NULL,
+  tahun_ajaran TEXT NOT NULL,
+  nilai TEXT NOT NULL DEFAULT 'T',
+  created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE(user_id, siswa_id, tp_id, tahun_ajaran)
+);
+CREATE INDEX IF NOT EXISTS idx_tp_ket_user ON tp_ketercapaian(user_id, kelas, tahun_ajaran);
+```
+
+File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles.css`, dan migrasi baru `migrations/0016_tp.sql`.
+
 ### Impor Data Siswa dari Excel
 
 Di halaman **Data Siswa**, di bawah form tambah manual, ada kartu **Impor dari Excel**:

@@ -1275,6 +1275,172 @@ app.post('/api/rapor/pengaturan', async (c) => {
   }
 });
 
+// --- Tujuan Pembelajaran (TP) untuk rapor ---
+// Format impor e-Rapor: daftar TP per mapel (tingkat, fase, semester,
+// teks maksimal 100 karakter) dengan kode TP.{tingkat}{semester}{nomor},
+// dan ketercapaian per siswa per TP berisi T atau R.
+function tpTablesMissing(e: any) {
+  return String(e?.message || e).includes('no such table');
+}
+function validTp(b: any) {
+  const mapel = String(b?.mapel || '').trim();
+  const tingkat = Number(b?.tingkat);
+  const fase = String(b?.fase || 'A').trim().toUpperCase();
+  const semester = Number(b?.semester);
+  const teks = String(b?.teks || '').trim();
+  if (!mapel || mapel.length > 80) return null;
+  if (!Number.isInteger(tingkat) || tingkat < 1 || tingkat > 6) return null;
+  if (!['A', 'B', 'C'].includes(fase)) return null;
+  if (![1, 2].includes(semester)) return null;
+  if (!teks || teks.length > 100) return null;
+  return { mapel, tingkat, fase, semester, teks };
+}
+// GET /api/rapor/tp?mapel=Bahasa Indonesia&tingkat=1&semester=1
+app.get('/api/rapor/tp', async (c) => {
+  const mapel = c.req.query('mapel') || '';
+  const tingkat = Number(c.req.query('tingkat') || 1);
+  const semester = Number(c.req.query('semester') || 1);
+  if (!mapel) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const r = await c.env.DB.prepare(
+      'SELECT id,mapel,tingkat,fase,semester,nomor,teks FROM tp WHERE user_id=? AND mapel=? AND tingkat=? AND semester=? ORDER BY nomor ASC',
+    ).bind(c.get('userId'), mapel, tingkat, semester).all();
+    return c.json({ tp: r.results || [] });
+  } catch (e) {
+    if (tpTablesMissing(e)) return err(c, 503, 'TP_BELUM_SIAP');
+    throw e;
+  }
+});
+app.post('/api/rapor/tp', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const v = validTp(b);
+  if (!v) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const last: any = await c.env.DB.prepare(
+      'SELECT MAX(nomor) AS m FROM tp WHERE user_id=? AND mapel=? AND tingkat=? AND semester=?',
+    ).bind(c.get('userId'), v.mapel, v.tingkat, v.semester).first();
+    const nomor = Number(last?.m || 0) + 1;
+    const id = crypto.randomUUID();
+    await c.env.DB.prepare(
+      'INSERT INTO tp(id,user_id,mapel,tingkat,fase,semester,nomor,teks) VALUES(?,?,?,?,?,?,?,?)',
+    ).bind(id, c.get('userId'), v.mapel, v.tingkat, v.fase, v.semester, nomor, v.teks).run();
+    await audit(c.env.DB, c.get('userId'), 'tp_create', 'tp', id);
+    return c.json({ success: true, id, nomor });
+  } catch (e) {
+    if (tpTablesMissing(e)) return err(c, 503, 'TP_BELUM_SIAP');
+    throw e;
+  }
+});
+// Impor TP dari Excel (format: Tingkat | Fase | Semester | Tujuan Pembelajaran).
+app.post('/api/rapor/tp/bulk', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const items: any[] = Array.isArray(b.items) ? b.items : [];
+  if (!items.length || items.length > 200) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const counters: Record<string, number> = {};
+    const stmts: any[] = [];
+    let gagal = 0;
+    for (const it of items) {
+      const v = validTp({ ...it, mapel: b.mapel });
+      if (!v) { gagal++; continue; }
+      const key = `${v.tingkat}|${v.semester}`;
+      if (counters[key] === undefined) {
+        const last: any = await c.env.DB.prepare(
+          'SELECT MAX(nomor) AS m FROM tp WHERE user_id=? AND mapel=? AND tingkat=? AND semester=?',
+        ).bind(c.get('userId'), v.mapel, v.tingkat, v.semester).first();
+        counters[key] = Number(last?.m || 0);
+      }
+      counters[key] += 1;
+      stmts.push(c.env.DB.prepare(
+        'INSERT INTO tp(id,user_id,mapel,tingkat,fase,semester,nomor,teks) VALUES(?,?,?,?,?,?,?,?)',
+      ).bind(crypto.randomUUID(), c.get('userId'), v.mapel, v.tingkat, v.fase, v.semester, counters[key], v.teks));
+    }
+    for (let i = 0; i < stmts.length; i += 200) await c.env.DB.batch(stmts.slice(i, i + 200));
+    await audit(c.env.DB, c.get('userId'), 'tp_import', 'tp', String(b.mapel || ''));
+    return c.json({ success: true, masuk: stmts.length, gagal });
+  } catch (e) {
+    if (tpTablesMissing(e)) return err(c, 503, 'TP_BELUM_SIAP');
+    throw e;
+  }
+});
+app.delete('/api/rapor/tp/:id', async (c) => {
+  const id = c.req.param('id');
+  try {
+    const row: any = await c.env.DB.prepare('SELECT id,user_id,mapel,tingkat,semester,nomor FROM tp WHERE id=?').bind(id).first();
+    if (!row) return err(c, 404, 'NOT_FOUND');
+    if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+    await c.env.DB.batch([
+      c.env.DB.prepare('DELETE FROM tp_ketercapaian WHERE tp_id=?').bind(id),
+      c.env.DB.prepare('DELETE FROM tp WHERE id=?').bind(id),
+    ]);
+    // Nomor dirapikan lagi supaya kode TP tetap berurutan.
+    const sisa = await c.env.DB.prepare(
+      'SELECT id FROM tp WHERE user_id=? AND mapel=? AND tingkat=? AND semester=? ORDER BY nomor ASC',
+    ).bind(row.user_id, row.mapel, row.tingkat, row.semester).all();
+    const stmts = (sisa.results || []).map((r: any, i: number) =>
+      c.env.DB.prepare('UPDATE tp SET nomor=? WHERE id=?').bind(i + 1, r.id));
+    if (stmts.length) await c.env.DB.batch(stmts);
+    await audit(c.env.DB, c.get('userId'), 'tp_delete', 'tp', id);
+    return c.json({ success: true });
+  } catch (e) {
+    if (tpTablesMissing(e)) return err(c, 503, 'TP_BELUM_SIAP');
+    throw e;
+  }
+});
+// GET /api/rapor/ketercapaian?kelas=1B&mapel=...&tingkat=1&semester=1&tahun_ajaran=2026/2027
+app.get('/api/rapor/ketercapaian', async (c) => {
+  const kelas = c.req.query('kelas') || '';
+  const mapel = c.req.query('mapel') || '';
+  const tingkat = Number(c.req.query('tingkat') || 1);
+  const semester = Number(c.req.query('semester') || 1);
+  const tahunAjaran = c.req.query('tahun_ajaran') || '';
+  if (!kelas || !mapel || !TAHUN_RE.test(tahunAjaran)) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const s = await c.env.DB.prepare('SELECT id,nis,nama,jk FROM siswa WHERE user_id=? AND kelas=? ORDER BY nama ASC').bind(c.get('userId'), kelas).all();
+    const t = await c.env.DB.prepare(
+      'SELECT id,mapel,tingkat,fase,semester,nomor,teks FROM tp WHERE user_id=? AND mapel=? AND tingkat=? AND semester=? ORDER BY nomor ASC',
+    ).bind(c.get('userId'), mapel, tingkat, semester).all();
+    const k = await c.env.DB.prepare(
+      'SELECT siswa_id,tp_id,nilai FROM tp_ketercapaian WHERE user_id=? AND kelas=? AND tahun_ajaran=?',
+    ).bind(c.get('userId'), kelas, tahunAjaran).all();
+    return c.json({ siswa: s.results || [], tp: t.results || [], ketercapaian: k.results || [] });
+  } catch (e) {
+    if (tpTablesMissing(e)) return err(c, 503, 'TP_BELUM_SIAP');
+    if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
+    throw e;
+  }
+});
+app.post('/api/rapor/ketercapaian', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const kelas = String(b.kelas || '').trim();
+  const tahunAjaran = String(b.tahun_ajaran || '');
+  const items: any[] = Array.isArray(b.items) ? b.items : [];
+  if (!kelas || !TAHUN_RE.test(tahunAjaran) || !items.length || items.length > 1500) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const roster = await c.env.DB.prepare('SELECT id FROM siswa WHERE user_id=? AND kelas=?').bind(c.get('userId'), kelas).all();
+    const siswaOk = new Set((roster.results || []).map((r: any) => r.id));
+    const tps = await c.env.DB.prepare('SELECT id FROM tp WHERE user_id=?').bind(c.get('userId')).all();
+    const tpOk = new Set((tps.results || []).map((r: any) => r.id));
+    const stmts: any[] = [];
+    for (const it of items) {
+      const nilai = String(it.nilai || '').toUpperCase();
+      if (!siswaOk.has(it.siswa_id) || !tpOk.has(it.tp_id) || !['T', 'R'].includes(nilai)) return err(c, 400, 'VALIDATION_ERROR');
+      stmts.push(c.env.DB.prepare(
+        `INSERT INTO tp_ketercapaian(id,user_id,siswa_id,tp_id,kelas,tahun_ajaran,nilai) VALUES(?,?,?,?,?,?,?)
+         ON CONFLICT(user_id,siswa_id,tp_id,tahun_ajaran) DO UPDATE SET nilai=excluded.nilai, kelas=excluded.kelas`,
+      ).bind(crypto.randomUUID(), c.get('userId'), it.siswa_id, it.tp_id, kelas, tahunAjaran, nilai));
+    }
+    for (let i = 0; i < stmts.length; i += 200) await c.env.DB.batch(stmts.slice(i, i + 200));
+    return c.json({ success: true, tersimpan: stmts.length });
+  } catch (e) {
+    if (tpTablesMissing(e)) return err(c, 503, 'TP_BELUM_SIAP');
+    throw e;
+  }
+});
+
 // --- Jurnal Mengajar ---
 app.get('/api/jurnal', async (c) => {
   try {

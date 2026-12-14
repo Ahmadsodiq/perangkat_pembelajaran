@@ -151,6 +151,10 @@ textarea{resize:vertical;line-height:1.6}
 .grupLabel{font-weight:800;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 0 0}
 .pasangan{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .pasangan label{margin:8px 0}
+/* Ketercapaian TP: T hijau, R merah muda. */
+.ketSel{width:56px;padding:7px 4px;border-radius:10px;border:1px solid var(--line);font-weight:900;text-align:center;background:#fff}
+.ketSel.T{background:#e2f4ec;color:#147a52;border-color:#bfe6d4}
+.ketSel.R{background:#ffe4e6;color:#b02a35;border-color:#f5c2c7}
 .skorInput{width:96px;padding:12px 14px;border:1px solid #e6e2f5;border-radius:14px;font-weight:800;text-align:center;outline:none;background:#f8f7fd}
 .skorInput:focus{border-color:var(--purple);box-shadow:0 0 0 4px rgba(68,53,141,.1)}
 .grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:22px}
