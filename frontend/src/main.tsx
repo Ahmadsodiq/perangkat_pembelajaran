@@ -959,7 +959,9 @@ function AbsenPage() {
   const [dirty, setDirty] = useState(false);
   const [loadedKey, setLoadedKey] = useState('');
   const [rekap, setRekap] = useState<Any[]>([]);
-  const [bulan, setBulan] = useState('');
+  // Rekap per rentang bulan, bawaannya semester ganjil Juli-Desember.
+  const [bulanAwal, setBulanAwal] = useState('7');
+  const [bulanAkhir, setBulanAkhir] = useState('12');
   const [err, setErr] = useState('');
   const [toast, setToast] = useState('');
   const [notReady, setNotReady] = useState(false);
@@ -1048,11 +1050,15 @@ function AbsenPage() {
   }
   function loadRekap() {
     if (!kelas) return;
-    api(`/api/absen/rekap?kelas=${encodeURIComponent(kelas)}${bulan ? `&bulan=${bulan}` : ''}`).then((j) => setRekap(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
+    api(`/api/absen/rekap?kelas=${encodeURIComponent(kelas)}&bulan_awal=${bulanAwal}&bulan_akhir=${bulanAkhir}`).then((j) => setRekap(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
   }
   function cetakRekap() {
     if (!rekap.length) return;
-    const periode = bulan ? NAMA_BULAN[Number(bulan) - 1] : 'Semua bulan';
+    const periode = bulanAwal === '1' && bulanAkhir === '12'
+      ? 'Semua bulan'
+      : bulanAwal === bulanAkhir
+        ? NAMA_BULAN[Number(bulanAwal) - 1]
+        : `${NAMA_BULAN[Number(bulanAwal) - 1]} – ${NAMA_BULAN[Number(bulanAkhir) - 1]}`;
     const thead = '<tr><th>No</th><th>Nama</th><th class="num">H</th><th class="num">S</th><th class="num">I</th><th class="num">A</th><th class="num">Jml</th><th class="num">Hadir %</th></tr>';
     const tbody = rekap.map((r, i) => `<tr><td>${i + 1}</td><td>${escHtml(r.nama)}</td><td class="num">${r.H}</td><td class="num">${r.S}</td><td class="num">${r.I}</td><td class="num">${r.A}</td><td class="num">${r.total}</td><td class="num">${r.persen}%</td></tr>`).join('');
     cetakLaporanJendela('Rekap Absensi', `Kelas ${kelas} • ${periode}`, thead, tbody, me);
@@ -1120,10 +1126,19 @@ function AbsenPage() {
         {tab === 'rekap' && <>
           <Neo className="formCard">
             <div className="grid2">
-              <label>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
-              <label>Bulan<select value={bulan} onChange={(e) => setBulan(e.target.value)}><option value="">Semua bulan</option>{['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni', 'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'].map((b, i) => <option key={b} value={i + 1}>{b}</option>)}</select></label>
+              <label style={{ gridColumn: '1 / -1' }}>Kelas<KelasSelect value={kelas} onChange={setKelas} /></label>
             </div>
-            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+            <p className="grupLabel">Rentang bulan</p>
+            <div className="pasangan">
+              <label>Bulan Awal<select value={bulanAwal} onChange={(e) => setBulanAwal(e.target.value)}>{NAMA_BULAN.map((b, i) => <option key={b} value={i + 1}>{b}</option>)}</select></label>
+              <label>Bulan Akhir<select value={bulanAkhir} onChange={(e) => setBulanAkhir(e.target.value)}>{NAMA_BULAN.map((b, i) => <option key={b} value={i + 1}>{b}</option>)}</select></label>
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 6 }}>
+              <button className="iconBtn" onClick={() => { setBulanAwal('7'); setBulanAkhir('12'); }}>Semester Ganjil (Jul–Des)</button>
+              <button className="iconBtn" onClick={() => { setBulanAwal('1'); setBulanAkhir('6'); }}>Semester Genap (Jan–Jun)</button>
+              <button className="iconBtn" onClick={() => { setBulanAwal('1'); setBulanAkhir('12'); }}>Semua Bulan</button>
+            </div>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
               <button className="primary compact" onClick={loadRekap} disabled={!kelas}>Tampilkan Rekap</button>
               <button className="primary compact" onClick={cetakRekap} disabled={!rekap.length}><Printer size={17} /> Cetak Rekap</button>
             </div>

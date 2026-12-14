@@ -192,7 +192,7 @@ Lanjutan dari Teacher Admin Pro. Urutan pakainya:
 
 Di tab Rekap, selain menampilkan tabel, sekarang ada tombol **Cetak Rekap**:
 
-- **Absensi → Rekap & Cetak → Cetak Rekap:** mencetak rekap kelas dan bulan yang sedang ditampilkan — kolom No, Nama, H, S, I, A, Jml, Hadir %.
+- **Absensi → Rekap & Cetak → Cetak Rekap:** mencetak rekap kelas dan bulan yang sedang ditampilkan — kolom No, Nama, H, S, I, A, Jml, Hadir %. Rekapnya per **rentang bulan**: pilih Bulan Awal dan Bulan Akhir (bawaannya Juli–Desember), atau pakai tombol cepat Semester Ganjil (Jul–Des), Semester Genap (Jan–Jun), dan Semua Bulan. Rentang yang melewati tahun, misalnya Juli sampai Juni, juga bisa.
 - **Nilai → Rekap, Salin & Cetak → Cetak Rekap:** mencetak rekap kelas dan mapel yang sedang ditampilkan — kolom No, Nama, Mapel, PR, HRN, TGS, PRJ, PFT, SUM, STS, SAS, AVG.
 
 Hasil cetaknya membuka jendela baru dengan kop nama sekolah, judul rekap, tabel, dan kolom tanda tangan **Kepala Sekolah** dan **Wali Kelas** (nama + NIP diambil dari profil yang login), lalu dialog cetak langsung muncul. Di HP, pilih "Simpan sebagai PDF" di dialog cetak kalau mau disimpan sebagai file.

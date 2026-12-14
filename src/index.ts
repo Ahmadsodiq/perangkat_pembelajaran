@@ -955,7 +955,15 @@ app.get('/api/absen/rekap', async (c) => {
     if (!kelas) return err(c, 400, 'VALIDATION_ERROR');
     let sql = 'SELECT siswa_id,siswa_nama,status FROM absensi WHERE user_id=? AND kelas=?';
     const args: any[] = [c.get('userId'), kelas];
+    const bulanAwal = Number(c.req.query('bulan_awal') || 0);
+    const bulanAkhir = Number(c.req.query('bulan_akhir') || 0);
     if (bulan) { sql += ' AND bulan=?'; args.push(Number(bulan)); }
+    else if (bulanAwal >= 1 && bulanAwal <= 12 && bulanAkhir >= 1 && bulanAkhir <= 12) {
+      // Rentang bulan, misalnya Juli sampai Desember. Kalau awal lebih
+      // besar dari akhir (Juli sampai Juni), rentangnya melewati tahun.
+      if (bulanAwal <= bulanAkhir) { sql += ' AND bulan BETWEEN ? AND ?'; args.push(bulanAwal, bulanAkhir); }
+      else { sql += ' AND (bulan >= ? OR bulan <= ?)'; args.push(bulanAwal, bulanAkhir); }
+    }
     else if (semester && TAHUN_RE.test(tahunAjaran)) {
       // Semester sama seperti nilai: ganjil Jul-Des, genap Jan-Jun.
       const thn = Number(tahunAjaran.substring(0, 4));
