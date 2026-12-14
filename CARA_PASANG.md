@@ -322,7 +322,7 @@ Menu **Rapor** sekarang punya 3 tab: **Leger & Katrol**, **Input TP**, dan **Eks
 1. Pilih Kelas, Mata Pelajaran, Semester, Tahun Ajaran. Tingkat TP diambil dari angka pertama nama kelas (kelas 1B → tingkat 1).
 2. Tabel siswa muncul dengan **Nilai Rapor** hasil katrol dari tab Leger dan kolom ketercapaian tiap TP. Isi **T** atau **R** per siswa, lalu **Simpan Ketercapaian**.
 3. **Unduh Excel Format Impor** menghasilkan file sesuai format impor nilai rapor: judul, NO, NISN, Nama Siswa, Nilai Rapor, kolom TP.111 dan seterusnya, Validasi Nilai. Kolom NISN mengambil NIS dari Data Siswa — kalau masih kosong, isi menyusul di file Excel-nya.
-4. **Tempel dari Dapodik**: salin hanya kolom Nilai Rapor dan ketercapaian TP dari Dapodik/Excel, tempel di kotak **Tempel dari Dapodik**, klik **Terapkan Tempelan**. Sel T/R langsung terisi mengikuti urutan siswa dan TP yang sudah diisi di tab Input TP; nilai rapor tempelan tampil kecil di bawah nilai katrol sebagai pembanding (merah kalau berbeda). Setelah itu klik **Simpan Ketercapaian**.
+4. **Salin untuk Excel Dapodik**: klik tombolnya, lalu tempel di file Excel dari Dapodik mulai dari kolom **Nilai Rapor** baris siswa pertama. Yang tersalin hanya nilai rapor dan ketercapaian TP (T/R) sesuai TP yang sudah diisi di tab Input TP, urutan siswa dan kolom TP sama seperti tabel di aplikasi.
 
 Fitur TP butuh tabel baru — jalankan migrasi **0016** sekali di D1 Console, tempel SQL bersih ini saja:
 
