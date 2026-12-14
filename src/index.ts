@@ -1451,8 +1451,9 @@ app.post('/api/rapor/ketercapaian', async (c) => {
 
 // --- Catatan rapor per siswa ---
 // Catatan bisa dibuatkan Groq dari ringkasan nilai rapor + kehadiran
-// yang disusun frontend. Kalimatnya agak panjang: satu paragraf
-// 4-6 kalimat. Diproses per kelompok 6 anak supaya JSON hasil tidak
+// yang disusun frontend. Catatannya singkat: 2-3 kalimat per anak
+// (sempat dibuat agak panjang, ternyata terlalu panjang untuk rapor).
+// Diproses per kelompok 6 anak supaya JSON hasil tidak
 // terpotong dan kuota AI hemat. Hasilnya draf — guru mengubah lalu
 // menyimpan lewat POST /api/rapor/catatan.
 app.get('/api/rapor/catatan', async (c) => {
@@ -1525,7 +1526,7 @@ app.post('/api/rapor/catatan/generate', async (c) => {
         c.env,
         r.cfg,
         `Buatkan catatan rapor untuk ${grup.length} siswa Kelas 1 SD berikut.\n\n${daftar}\n\nKembalikan JSON: {"catatan":[{"no":1,"teks":"..."}]} dengan nomor sesuai urutan di atas.`,
-        'Anda wali kelas 1 SD yang menulis catatan rapor untuk orang tua. Untuk tiap siswa tulis SATU paragraf agak panjang, 4 sampai 6 kalimat (sekitar 70-100 kata), bahasa Indonesia yang hangat, positif, dan membangun. Sebut nama panggilan anak (nama depan). Isi paragraf: perkembangan dan kekuatan anak dari mata pelajaran terkuatnya, sikap dan kehadiran bila datanya ada, satu hal yang masih perlu dilatih dari mata pelajaran terendahnya lengkap dengan saran konkret yang bisa dilakukan orang tua di rumah, lalu penutup berisi motivasi dan terima kasih atas dukungan orang tua. Jangan menyebut angka nilai. Jangan mengarang data di luar ringkasan yang diberikan. Kembalikan hanya JSON valid {"catatan":[{"no":1,"teks":"..."}]}.',
+        'Anda wali kelas 1 SD yang menulis catatan rapor untuk orang tua. Untuk tiap siswa tulis catatan SINGKAT 2 sampai 3 kalimat saja (sekitar 35-50 kata), bahasa Indonesia yang hangat, positif, dan membangun. Sebut nama panggilan anak (nama depan). Isinya: kekuatan anak dari mata pelajaran terkuatnya, lalu satu hal yang masih perlu dilatih dari mata pelajaran terendahnya dengan saran singkat untuk orang tua di rumah. Jangan menyebut angka nilai. Jangan mengarang data di luar ringkasan yang diberikan. Kembalikan hanya JSON valid {"catatan":[{"no":1,"teks":"..."}]}.',
       );
       await finish(c.env.DB, r.id, g);
       const arr: any[] = Array.isArray(g.data.catatan) ? g.data.catatan : [];

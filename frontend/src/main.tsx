@@ -1765,7 +1765,7 @@ function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, s
 
 // Tab Catatan Siswa: catatan rapor per anak, bisa dibuatkan AI
 // (Groq) dari ringkasan nilai rapor hasil katrol + kehadiran semester
-// ini. Kalimatnya agak panjang (satu paragraf). Hasil AI draf — guru
+// ini. Catatannya singkat 2-3 kalimat. Hasil AI draf — guru
 // mengubah dulu, lalu menyimpan.
 function CatatanTab({ kelas, setKelas, semester, setSemester, tahunAjaran, setTahunAjaran, taOptions, siswaList, mapelList, nilaiRapor, rataRapor, me, say, setErr }: Any) {
   const [catatanMap, setCatatanMap] = useState<Record<string, string>>({});
@@ -1865,7 +1865,7 @@ function CatatanTab({ kelas, setKelas, semester, setSemester, tahunAjaran, setTa
         <button className="primary compact" onClick={salinSemua} disabled={!siswaList.length}><Copy size={17} /> Salin Semua</button>
         <button className="primary compact" onClick={cetak} disabled={!siswaList.length}><Printer size={17} /> Cetak</button>
       </div>
-      <p className="muted" style={{ marginTop: 10 }}>AI menulis catatan satu paragraf agak panjang untuk tiap anak, dari nilai rapor hasil katrol dan kehadiran semester ini. Hasilnya draf — periksa dan ubah dulu, lalu klik <b>Simpan Catatan</b>. Nama anak dan ringkasan nilainya dikirim ke Groq, sama seperti fitur Buat perangkat.</p>
+      <p className="muted" style={{ marginTop: 10 }}>AI menulis catatan singkat 2–3 kalimat untuk tiap anak, dari nilai rapor hasil katrol dan kehadiran semester ini. Hasilnya draf — periksa dan ubah dulu, lalu klik <b>Simpan Catatan</b>. Nama anak dan ringkasan nilainya dikirim ke Groq, sama seperti fitur Buat perangkat.</p>
     </Neo>
     {!kelas && <Neo><p className="muted">Pilih kelas dulu.</p></Neo>}
     {kelas && !siswaList.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}, atau nilai semester ini belum ada. Isi dulu di menu Nilai.</p></Neo>}

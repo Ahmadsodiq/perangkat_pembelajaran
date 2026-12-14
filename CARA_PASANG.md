@@ -360,7 +360,7 @@ File yang berubah: `src/index.ts`, `frontend/src/main.tsx`, `frontend/src/styles
 Tab keempat di menu **Rapor**: **Catatan Siswa**.
 
 1. Pilih Kelas, Semester, Tahun Ajaran.
-2. Klik **Buatkan dengan AI** — Groq menulis catatan satu paragraf agak panjang (4–6 kalimat) untuk tiap anak, dari nilai rapor hasil katrol (mapel terkuat dan yang perlu ditingkatkan) dan kehadiran semester ini. Satu kelas dibuatkan sekali jalan, hemat kuota.
+2. Klik **Buatkan dengan AI** — Groq menulis catatan singkat 2–3 kalimat untuk tiap anak, dari nilai rapor hasil katrol (mapel terkuat dan yang perlu ditingkatkan) dan kehadiran semester ini. Satu kelas dibuatkan sekali jalan, hemat kuota.
 3. Hasilnya draf: periksa dan ubah di kotak teks tiap anak, atau klik **Buat Ulang** per anak. Lalu **Simpan Catatan**.
 4. **Salin Semua** menyalin seluruh catatan, **Cetak** mencetaknya per kelas.
 
