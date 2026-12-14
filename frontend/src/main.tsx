@@ -1659,6 +1659,8 @@ function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, s
   const [siswaList, setSiswaList] = useState<Any[]>([]);
   const [tpList, setTpList] = useState<Any[]>([]);
   const [ket, setKet] = useState<Record<string, string>>({});
+  const [tempel, setTempel] = useState('');
+  const [tempelNilai, setTempelNilai] = useState<Record<string, number>>({});
   const [tpNotReady, setTpNotReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const semesterTp = semester === 'ganjil' ? 1 : 2;
@@ -1676,6 +1678,36 @@ function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, s
   }
   useEffect(() => { load(); }, [kelas, mapel, semester, tahunAjaran]);
   function nilaiKet(sid: string, tpid: string) { return ket[`${sid}|${tpid}`] || 'T'; }
+  // Tempel dari Dapodik/Excel: yang disalin hanya kolom Nilai Rapor
+  // dan ketercapaian TP (T/R) sesuai TP yang sudah diisi. Urutan baris
+  // mengikuti daftar siswa, kolom T/R mengikuti urutan TP.
+  function terapkanTempelan() {
+    const lines = tempel.split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter((l) => l && !/TP\.\d|NILAI RAPOR|TINGKAT KETERCAPAIAN/i.test(l));
+    if (!lines.length) { setErr('Tempel dulu data dari Dapodik: salin kolom Nilai Rapor dan ketercapaian TP-nya.'); return; }
+    const ketBaru = { ...ket };
+    const nilaiBaru: Record<string, number> = {};
+    let barisOk = 0;
+    let selOk = 0;
+    lines.slice(0, siswaList.length).forEach((line, i) => {
+      const cells = line.split('\t').map((c) => c.trim());
+      const trCells = cells.filter((c) => /^[TR]$/i.test(c));
+      if (!trCells.length) return;
+      const s = siswaList[i];
+      trCells.slice(0, tpList.length).forEach((v, j) => { ketBaru[`${s.id}|${tpList[j].id}`] = v.toUpperCase(); selOk++; });
+      const idxTR = cells.findIndex((c) => /^[TR]$/i.test(c));
+      const numerik = cells.slice(0, idxTR)
+        .map((c) => Number(c.replace(',', '.')))
+        .filter((n) => Number.isFinite(n) && n >= 50 && n <= 100);
+      if (numerik.length) nilaiBaru[s.id] = numerik[numerik.length - 1];
+      barisOk++;
+    });
+    if (!barisOk) { setErr('Format tempelan tidak dikenali. Salin kolom Nilai Rapor dan T/R dari Dapodik, lalu tempel di sini.'); return; }
+    setKet(ketBaru);
+    setTempelNilai(nilaiBaru);
+    say(`Tempelan diterapkan: ${barisOk} baris, ${selOk} sel ketercapaian terisi${lines.length !== siswaList.length ? ` (baris tempelan ${lines.length}, siswa ${siswaList.length} — urutan mengikuti daftar siswa di bawah)` : ''}. Klik Simpan Ketercapaian untuk menyimpan.`);
+  }
   async function simpan() {
     setBusy(true); setErr('');
     try {
@@ -1727,6 +1759,12 @@ function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, s
         <button className="primary compact" onClick={unduhExcel} disabled={!siswaList.length || !tpList.length}><FolderOpen size={17} /> Unduh Excel Format Impor</button>
       </div>
       <p className="muted" style={{ marginTop: 10 }}>Nilai rapor diambil dari hasil katrol di tab <b>Leger &amp; Katrol</b> dengan bobot dan batas yang sama. Ketercapaian tiap TP diisi <b>T</b> atau <b>R</b> per siswa, lalu klik Simpan. Kolom NISN mengambil NIS dari Data Siswa — kalau masih kosong, bisa diisi menyusul di file Excel-nya.</p>
+      <p className="grupLabel">Tempel dari Dapodik</p>
+      <textarea rows={4} style={{ marginTop: 8 }} value={tempel} onChange={(e) => setTempel(e.target.value)} placeholder={'Salin kolom Nilai Rapor dan ketercapaian TP dari Dapodik/Excel, lalu tempel di sini.\nContoh per baris: 82  T  T  R  T  T  R'} />
+      <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 10 }}>
+        <button className="primary compact" onClick={terapkanTempelan} disabled={!siswaList.length || !tpList.length}><Copy size={17} /> Terapkan Tempelan</button>
+      </div>
+      <p className="muted" style={{ marginTop: 8 }}>Yang disalin hanya kolom <b>Nilai Rapor</b> dan <b>ketercapaian TP</b> sesuai TP yang sudah diisi di tab Input TP ({tpList.length} TP). Urutan baris mengikuti daftar siswa di bawah. Nilai rapor tempelan tampil sebagai pembanding kecil di bawah nilai katrol.</p>
     </Neo>
     {!kelas && <Neo><p className="muted">Pilih kelas dulu.</p></Neo>}
     {kelas && !tpList.length && <Neo><p className="muted">Belum ada TP {mapel} tingkat {tingkat} semester {semesterTp}. Isi dulu di tab <b>Input TP</b>.</p></Neo>}
@@ -1745,7 +1783,10 @@ function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, s
               <tr key={s.id}>
                 <td className="noCol">{i + 1}</td>
                 <td className="namaCol"><b>{s.nama}</b><small>NIS {s.nis}</small></td>
-                <td><span className="raporVal">{nilaiRapor(s.id, mapel) ?? '–'}</span></td>
+                <td>
+                  <span className="raporVal">{nilaiRapor(s.id, mapel) ?? '–'}</span>
+                  {tempelNilai[s.id] !== undefined && <small className="raporAsli" style={tempelNilai[s.id] !== nilaiRapor(s.id, mapel) ? { color: '#b02a35' } : undefined}>dapodik {tempelNilai[s.id]}</small>}
+                </td>
                 {tpList.map((t) => (
                   <td key={t.id}>
                     <select className={`ketSel ${nilaiKet(s.id, t.id)}`} value={nilaiKet(s.id, t.id)} onChange={(e) => setKet({ ...ket, [`${s.id}|${t.id}`]: e.target.value })}>
