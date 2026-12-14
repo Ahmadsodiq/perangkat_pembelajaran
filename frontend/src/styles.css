@@ -155,6 +155,16 @@ textarea{resize:vertical;line-height:1.6}
 .ketSel{width:56px;padding:7px 4px;border-radius:10px;border:1px solid var(--line);font-weight:900;text-align:center;background:#fff}
 .ketSel.T{background:#e2f4ec;color:#147a52;border-color:#bfe6d4}
 .ketSel.R{background:#ffe4e6;color:#b02a35;border-color:#f5c2c7}
+/* Tabel rekap (absensi, nilai, pratinjau impor): renggang dan terbaca,
+   menggantikan kelas utilitas lama yang tidak terdefinisi. */
+.rekapWrap{overflow-x:auto}
+.rekapTable{width:100%;border-collapse:collapse;font-size:14px}
+.rekapTable th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:left;padding:10px 14px;border-bottom:2px solid var(--line);white-space:nowrap}
+.rekapTable td{padding:11px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
+.rekapTable .num{text-align:center}
+.rekapTable td.nama{font-weight:800;white-space:normal;min-width:150px}
+.rekapTable td.kuat{font-weight:900;color:var(--purple)}
+.rekapTable tr.tidakValid td{background:#ffe4e6}
 .skorInput{width:96px;padding:12px 14px;border:1px solid #e6e2f5;border-radius:14px;font-weight:800;text-align:center;outline:none;background:#f8f7fd}
 .skorInput:focus{border-color:var(--purple);box-shadow:0 0 0 4px rgba(68,53,141,.1)}
 .grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:22px}
