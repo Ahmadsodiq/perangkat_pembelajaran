@@ -1,8 +1,18 @@
 {
-  "$schema":"node_modules/wrangler/config-schema.json",
-  "name":"perangkat-pembelajaran",
-  "main":"src/index.ts",
-  "compatibility_date":"2026-11-09",
-  "d1_databases":[{"binding":"DB","database_name":"perangkat_pembelajaran","database_id":"c592cbe4-3957-47de-ba8d-803da7e8c600"}],
-  "assets":{"directory":"./frontend/dist","binding":"ASSETS","not_found_handling":"single-page-application"}
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "administrasi-pembelajaran",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-11-09",
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "perangkat_pembelajaran",
+      "database_id": "c592cbe4-3957-47de-ba8d-803da7e8c600"
+    }
+  ],
+  "assets": {
+    "directory": "./frontend/dist",
+    "binding": "ASSETS",
+    "not_found_handling": "single-page-application"
+  }
 }
