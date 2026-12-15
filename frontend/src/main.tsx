@@ -1810,6 +1810,10 @@ function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, s
 function CatatanTab({ kelas, setKelas, semester, setSemester, tahunAjaran, setTahunAjaran, taOptions, siswaList, mapelList, nilaiRapor, rataRapor, me, say, setErr }: Any) {
   const [catatanMap, setCatatanMap] = useState<Record<string, string>>({});
   const [absenMap, setAbsenMap] = useState<Record<string, Any>>({});
+  // Saklar sumber data: menyala = dari nilai rapor + kehadiran;
+  // mati = tanpa data rapor, dari kata kunci sifat anak + kehadiran.
+  const [pakaiRapor, setPakaiRapor] = useState(true);
+  const [kataKunciMap, setKataKunciMap] = useState<Record<string, string>>({});
   const [catatanNotReady, setCatatanNotReady] = useState(false);
   const [busy, setBusy] = useState(false);
   const [busySatu, setBusySatu] = useState('');
@@ -1830,17 +1834,22 @@ function CatatanTab({ kelas, setKelas, semester, setSemester, tahunAjaran, setTa
   }
   useEffect(() => { load(); }, [kelas, semester, tahunAjaran]);
   function ringkasan(s: Any) {
-    const nilai = mapelList
-      .map((m: string) => ({ mapel: m, nilai: nilaiRapor(s.id, m) }))
-      .filter((x: Any) => x.nilai !== null)
-      .sort((a: Any, b: Any) => b.nilai - a.nilai);
     const bagian = [`Nama: ${s.nama}`];
-    const rata = rataRapor(s.id);
-    if (rata !== null) bagian.push(`rata-rata nilai rapor ${rata}`);
-    if (nilai.length) {
-      bagian.push(`terkuat: ${nilai.slice(0, 2).map((x: Any) => `${x.mapel} (${x.nilai})`).join(', ')}`);
-      const terendah = nilai[nilai.length - 1];
-      if (nilai.length > 2) bagian.push(`perlu ditingkatkan: ${terendah.mapel} (${terendah.nilai})`);
+    if (pakaiRapor) {
+      const nilai = mapelList
+        .map((m: string) => ({ mapel: m, nilai: nilaiRapor(s.id, m) }))
+        .filter((x: Any) => x.nilai !== null)
+        .sort((a: Any, b: Any) => b.nilai - a.nilai);
+      const rata = rataRapor(s.id);
+      if (rata !== null) bagian.push(`rata-rata nilai rapor ${rata}`);
+      if (nilai.length) {
+        bagian.push(`terkuat: ${nilai.slice(0, 2).map((x: Any) => `${x.mapel} (${x.nilai})`).join(', ')}`);
+        const terendah = nilai[nilai.length - 1];
+        if (nilai.length > 2) bagian.push(`perlu ditingkatkan: ${terendah.mapel} (${terendah.nilai})`);
+      }
+    } else {
+      const kk = (kataKunciMap[s.id] || '').trim();
+      bagian.push(`sifat/catatan guru: ${kk || 'anak yang baik dan bersemangat belajar'}`);
     }
     const a = absenMap[s.id];
     if (a && a.total) bagian.push(`kehadiran: hadir ${a.persen}%, sakit ${a.S} hari, izin ${a.I} hari, alfa ${a.A} hari`);
@@ -1848,7 +1857,7 @@ function CatatanTab({ kelas, setKelas, semester, setSemester, tahunAjaran, setTa
   }
   async function generate(daftar: Any[]) {
     const items = daftar.map((s) => ({ siswa_id: s.id, nama: s.nama, ringkasan: ringkasan(s) }));
-    const j = await api('/api/rapor/catatan/generate', { method: 'POST', body: JSON.stringify({ items }) });
+    const j = await api('/api/rapor/catatan/generate', { method: 'POST', body: JSON.stringify({ items, tanpa_rapor: !pakaiRapor }) });
     const cm = { ...catatanMap };
     (j.catatan || []).forEach((x: Any) => { cm[x.siswa_id] = x.catatan; });
     setCatatanMap(cm);
@@ -1899,23 +1908,28 @@ function CatatanTab({ kelas, setKelas, semester, setSemester, tahunAjaran, setTa
         <label>Semester<select value={semester} onChange={(e) => setSemester(e.target.value)}><option value="ganjil">Ganjil (Juli–Desember)</option><option value="genap">Genap (Januari–Juni)</option></select></label>
         <label style={{ gridColumn: '1 / -1' }}>Tahun Ajaran<select value={tahunAjaran} onChange={(e) => setTahunAjaran(e.target.value)}>{taOptions.map((t: string) => <option key={t} value={t}>{t}</option>)}</select></label>
       </div>
+      <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', margin: '6px 0 12px', cursor: 'pointer' }}>
+        <input type="checkbox" checked={pakaiRapor} onChange={(e) => setPakaiRapor(e.target.checked)} style={{ width: 20, height: 20, flexShrink: 0, marginTop: 2 }} />
+        <span><b>Gunakan data nilai rapor</b> — kalau dimatikan, catatan dibuat tanpa data rapor, dari kata kunci sifat anak dan kehadiran saja.</span>
+      </label>
       <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 4 }}>
         <button className="primary compact" onClick={buatkanSemua} disabled={busy || !siswaList.length}><Sparkles size={17} /> {busy ? 'AI sedang menulis…' : 'Buatkan dengan AI'}</button>
         <button className="primary compact" onClick={simpan} disabled={busy || !siswaList.length}><Save size={17} /> Simpan Catatan</button>
         <button className="primary compact" onClick={salinSemua} disabled={!siswaList.length}><Copy size={17} /> Salin Semua</button>
         <button className="primary compact" onClick={cetak} disabled={!siswaList.length}><Printer size={17} /> Cetak</button>
       </div>
-      <p className="muted" style={{ marginTop: 10 }}>AI menulis catatan singkat 2–3 kalimat untuk tiap anak, dari nilai rapor hasil katrol dan kehadiran semester ini. Hasilnya draf — periksa dan ubah dulu, lalu klik <b>Simpan Catatan</b>. Nama anak dan ringkasan nilainya dikirim ke Groq, sama seperti fitur Buat perangkat.</p>
+      <p className="muted" style={{ marginTop: 10 }}>AI menulis catatan singkat 2–3 kalimat untuk tiap anak{pakaiRapor ? ', dari nilai rapor hasil katrol dan kehadiran semester ini' : ', dari kata kunci sifat anak dan kehadiran semester ini — tanpa data nilai rapor'}. Hasilnya draf — periksa dan ubah dulu, lalu klik <b>Simpan Catatan</b>. Nama anak dan ringkasannya dikirim ke Groq, sama seperti fitur Buat perangkat.</p>
     </Neo>
     {!kelas && <Neo><p className="muted">Pilih kelas dulu.</p></Neo>}
-    {kelas && !siswaList.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}, atau nilai semester ini belum ada. Isi dulu di menu Nilai.</p></Neo>}
+    {kelas && !siswaList.length && <Neo><p className="muted">Tidak ada siswa di kelas {kelas}. Tambahkan dulu di menu Data Siswa.</p></Neo>}
     {siswaList.map((s: Any, i: number) => (
       <Neo key={s.id}>
         <div style={{ display: 'flex', gap: 10, alignItems: 'center', flexWrap: 'wrap' }}>
           <b style={{ flex: 1 }}>{i + 1}. {s.nama}</b>
-          {rataRapor(s.id) !== null && <span className="badgeTuntas">Rata-rata {rataRapor(s.id)}</span>}
+          {pakaiRapor && rataRapor(s.id) !== null && <span className="badgeTuntas">Rata-rata {rataRapor(s.id)}</span>}
           <button className="iconBtn" onClick={() => buatkanSatu(s)} disabled={busySatu === s.id}><Sparkles size={15} /> {busySatu === s.id ? 'Menulis…' : 'Buat Ulang'}</button>
         </div>
+        {!pakaiRapor && <input style={{ marginTop: 10 }} value={kataKunciMap[s.id] || ''} onChange={(e) => setKataKunciMap({ ...kataKunciMap, [s.id]: e.target.value })} placeholder="Sifat / catatan guru: rajin, suka menggambar, masih pemalu saat tampil…" />}
         <textarea rows={5} style={{ marginTop: 10 }} value={catatanMap[s.id] || ''} onChange={(e) => setCatatanMap({ ...catatanMap, [s.id]: e.target.value })} placeholder={`Catatan rapor untuk ${s.nama}…`} />
       </Neo>
     ))}
