@@ -2176,6 +2176,7 @@ function Perpustakaan({ go }: { go: (p: string) => void }) {
   const [tps, setTps] = useState<Any[]>([]);
   const [teksBaru, setTeksBaru] = useState('');
   const [cpPilih, setCpPilih] = useState('');
+  const [cpsTp, setCpsTp] = useState<Any[]>([]);
   const [jumlahTp, setJumlahTp] = useState('6');
   const [drafTp, setDrafTp] = useState<Any[]>([]);
   const [aiBusy, setAiBusy] = useState(false);
@@ -2200,8 +2201,8 @@ function Perpustakaan({ go }: { go: (p: string) => void }) {
   useEffect(loadTp, [tpMapel, tpSemester]);
   useEffect(() => {
     const m = mapelList.find((x) => String(x.nama || '').toLowerCase() === tpMapel.toLowerCase());
-    if (m) api('/api/cp?mapel_id=' + encodeURIComponent(m.id)).then((j) => { setCps(j.data || []); setCpPilih((j.data || [])[0]?.id || ''); }).catch(() => {});
-    else { setCps([]); setCpPilih(''); }
+    if (m) api('/api/cp?mapel_id=' + encodeURIComponent(m.id)).then((j) => { setCpsTp(j.data || []); setCpPilih((j.data || [])[0]?.id || ''); }).catch(() => {});
+    else { setCpsTp([]); setCpPilih(''); }
   }, [tpMapel, mapelList]);
 
   async function tambahTp(e: React.FormEvent) {
@@ -2224,7 +2225,7 @@ function Perpustakaan({ go }: { go: (p: string) => void }) {
   }
   async function buatTpAi(e: React.FormEvent) {
     e.preventDefault(); setErr('');
-    const cp = cps.find((x) => x.id === cpPilih);
+    const cp = cpsTp.find((x) => x.id === cpPilih);
     if (!cp) { setErr('Pilih elemen CP dulu. Untuk mapel ini CP-nya belum tersedia di perpustakaan.'); return; }
     setAiBusy(true);
     try {
@@ -2295,11 +2296,11 @@ function Perpustakaan({ go }: { go: (p: string) => void }) {
           <form onSubmit={buatTpAi}>
             <label>Elemen CP<select value={cpPilih} onChange={(e) => setCpPilih(e.target.value)}>
               <option value="">— Pilih elemen CP —</option>
-              {cps.map((x) => <option key={x.id} value={x.id}>{x.elemen}</option>)}
+              {cpsTp.map((x) => <option key={x.id} value={x.id}>{x.elemen}</option>)}
             </select></label>
-            {!cps.length && <p className="muted">CP untuk {tpMapel} belum ada di perpustakaan, jadi TP mapel ini masih ditulis manual atau impor Excel.</p>}
+            {!cpsTp.length && <p className="muted">CP untuk {tpMapel} belum ada di perpustakaan, jadi TP mapel ini masih ditulis manual atau impor Excel.</p>}
             <label>Jumlah TP<input type="number" min={1} max={12} value={jumlahTp} onChange={(e) => setJumlahTp(e.target.value)} /></label>
-            <button className="primary" disabled={aiBusy || !cps.length}><Sparkles size={17} /> {aiBusy ? 'Sedang menyusun TP…' : 'Buatkan TP'}</button>
+            <button className="primary" disabled={aiBusy || !cpsTp.length}><Sparkles size={17} /> {aiBusy ? 'Sedang menyusun TP…' : 'Buatkan TP'}</button>
           </form>
           {drafTp.length > 0 && <div style={{ marginTop: 14 }}>
             <p className="grupLabel">Draf TP — periksa dan pilih</p>
