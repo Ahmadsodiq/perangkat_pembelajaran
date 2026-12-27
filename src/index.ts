@@ -1532,6 +1532,36 @@ app.post('/api/rapor/tp/bulk', async (c) => {
     throw e;
   }
 });
+// Susun draf TP dengan AI dari CP. Hasilnya belum disimpan; guru
+// memeriksa/memilih dulu, lalu menyimpan lewat /api/rapor/tp/bulk.
+app.post('/api/rapor/tp/generate', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const mapel = String(b.mapel || '').trim().slice(0, 80);
+  const semester = Number(b.semester) === 2 ? 2 : 1;
+  const elemen = String(b.elemen || '').trim().slice(0, 100);
+  const cpTeks = String(b.cp_teks || '').trim().slice(0, 2000);
+  const jumlah = Math.min(12, Math.max(1, Number(b.jumlah) || 6));
+  if (!mapel || !cpTeks) return err(c, 400, 'VALIDATION_ERROR');
+  let r: any;
+  try { r = await reserve(c.env.DB, c.get('userId')); } catch (e: any) { return quotaError(c, e); }
+  try {
+    const g = await groq(c.env, r.cfg,
+      `Susun ${jumlah} Tujuan Pembelajaran (TP) untuk Kelas 1 SD Fase A, mata pelajaran ${mapel}, semester ${semester} (${semester === 1 ? 'ganjil, Juli-Desember' : 'genap, Januari-Juni'}), dari Capaian Pembelajaran elemen "${elemen}": ${cpTeks}. Urutkan dari yang paling dasar ke yang lebih sulit, sesuai perkembangan anak usia 6-7 tahun dan hanya bagian yang wajar dicapai pada semester ini. Setiap TP satu kalimat, diawali kata kerja operasional (mengenali, membaca, menulis, menghitung, menunjukkan, melakukan), MAKSIMAL 100 karakter. Kembalikan JSON {"tp":["...","..."]}.`,
+      'Anda membantu guru Kelas 1 SD menyusun Tujuan Pembelajaran dari Capaian Pembelajaran. Kembalikan hanya JSON valid sesuai format yang diminta.');
+    await finish(c.env.DB, r.id, g);
+    const list = (Array.isArray(g.data?.tp) ? g.data.tp : [])
+      .map((t: any) => String(t || '').trim().slice(0, 100))
+      .filter((t: string) => t.length >= 10)
+      .slice(0, jumlah);
+    await audit(c.env.DB, c.get('userId'), 'tp_generate', 'tp', mapel);
+    return c.json({ success: true, tp: list });
+  } catch (e: any) {
+    await c.env.DB.prepare("UPDATE ai_usage SET status='failed',error_code=? WHERE id=?").bind(String(e.message || 'ERROR').slice(0, 100), r.id).run().catch(() => {});
+    return quotaError(c, e);
+  }
+});
+
 app.delete('/api/rapor/tp/:id', async (c) => {
   const id = c.req.param('id');
   try {

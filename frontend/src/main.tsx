@@ -2175,6 +2175,10 @@ function Perpustakaan({ go }: { go: (p: string) => void }) {
   const [tpSemester, setTpSemester] = useState(1);
   const [tps, setTps] = useState<Any[]>([]);
   const [teksBaru, setTeksBaru] = useState('');
+  const [cpPilih, setCpPilih] = useState('');
+  const [jumlahTp, setJumlahTp] = useState('6');
+  const [drafTp, setDrafTp] = useState<Any[]>([]);
+  const [aiBusy, setAiBusy] = useState(false);
   const [err, setErr] = useState('');
   const [toast, setToast] = useState('');
   function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
@@ -2194,6 +2198,11 @@ function Perpustakaan({ go }: { go: (p: string) => void }) {
       .catch((e: any) => { if (e.message === 'TP_BELUM_SIAP') setErr('Tabel TP belum dibuat. Jalankan SQL migrasi 0016 di D1 Console dulu.'); else setErr(e.message); });
   }
   useEffect(loadTp, [tpMapel, tpSemester]);
+  useEffect(() => {
+    const m = mapelList.find((x) => String(x.nama || '').toLowerCase() === tpMapel.toLowerCase());
+    if (m) api('/api/cp?mapel_id=' + encodeURIComponent(m.id)).then((j) => { setCps(j.data || []); setCpPilih((j.data || [])[0]?.id || ''); }).catch(() => {});
+    else { setCps([]); setCpPilih(''); }
+  }, [tpMapel, mapelList]);
 
   async function tambahTp(e: React.FormEvent) {
     e.preventDefault(); setErr('');
@@ -2212,6 +2221,28 @@ function Perpustakaan({ go }: { go: (p: string) => void }) {
   function buatDariTp(t: Any, jenis: string) {
     sessionStorage.setItem('pk1_preset', JSON.stringify({ jenis, materi: t.teks, semester: tpSemester, mapel: tpMapel }));
     go('generator');
+  }
+  async function buatTpAi(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    const cp = cps.find((x) => x.id === cpPilih);
+    if (!cp) { setErr('Pilih elemen CP dulu. Untuk mapel ini CP-nya belum tersedia di perpustakaan.'); return; }
+    setAiBusy(true);
+    try {
+      const j = await api('/api/rapor/tp/generate', { method: 'POST', body: JSON.stringify({ mapel: tpMapel, semester: tpSemester, elemen: cp.elemen, cp_teks: cp.cp, jumlah: Number(jumlahTp) }) });
+      setDrafTp((j.tp || []).map((t: string) => ({ teks: t, pilih: true })));
+      say('Draf TP selesai. Periksa, ubah bila perlu, lalu simpan yang dipilih.');
+    } catch (e: any) {
+      setErr(['USER_DAILY_LIMIT', 'USER_MINUTE_LIMIT', 'FREE_QUOTA_EXHAUSTED'].includes(e.message) ? 'Kuota AI gratis sudah habis. Coba lagi besok, atau beberapa menit lagi.' : e.message);
+    } finally { setAiBusy(false); }
+  }
+  async function simpanDrafTp() {
+    const items = drafTp.filter((d) => d.pilih && d.teks.trim()).map((d) => ({ tingkat: 1, fase: 'A', semester: tpSemester, teks: d.teks.trim().slice(0, 100) }));
+    if (!items.length) { setErr('Tidak ada TP yang dipilih.'); return; }
+    setErr('');
+    try {
+      const j = await api('/api/rapor/tp/bulk', { method: 'POST', body: JSON.stringify({ mapel: tpMapel, items }) });
+      setDrafTp([]); loadTp(); say(`${j.masuk} TP tersimpan${j.gagal ? `, ${j.gagal} gagal` : ''}.`);
+    } catch (e: any) { setErr(e.message === 'TP_BELUM_SIAP' ? 'Tabel TP belum dibuat. Jalankan SQL migrasi 0016 di D1 Console dulu.' : e.message); }
   }
   function cetakTp() {
     const tbody = tps.map((t: Any, i: number) => `<tr><td>${i + 1}</td><td>TP.1${tpSemester}${t.nomor}</td><td>${escHtml(t.teks)}</td></tr>`).join('');
@@ -2258,6 +2289,31 @@ function Perpustakaan({ go }: { go: (p: string) => void }) {
             <button className="primary compact" style={{ marginTop: 10 }}><PlusCircle size={17} /> Tambah TP</button>
           </form>
           <p className="muted" style={{ marginTop: 10 }}>TP yang sama dipakai untuk ketercapaian di menu Rapor → Ekspor Nilai Rapor. Impor TP dari Excel ada di Rapor → Input TP.</p>
+        </Neo>
+        <Neo className="formCard">
+          <h2>Buatkan TP dengan AI dari CP</h2>
+          <form onSubmit={buatTpAi}>
+            <label>Elemen CP<select value={cpPilih} onChange={(e) => setCpPilih(e.target.value)}>
+              <option value="">— Pilih elemen CP —</option>
+              {cps.map((x) => <option key={x.id} value={x.id}>{x.elemen}</option>)}
+            </select></label>
+            {!cps.length && <p className="muted">CP untuk {tpMapel} belum ada di perpustakaan, jadi TP mapel ini masih ditulis manual atau impor Excel.</p>}
+            <label>Jumlah TP<input type="number" min={1} max={12} value={jumlahTp} onChange={(e) => setJumlahTp(e.target.value)} /></label>
+            <button className="primary" disabled={aiBusy || !cps.length}><Sparkles size={17} /> {aiBusy ? 'Sedang menyusun TP…' : 'Buatkan TP'}</button>
+          </form>
+          {drafTp.length > 0 && <div style={{ marginTop: 14 }}>
+            <p className="grupLabel">Draf TP — periksa dan pilih</p>
+            {drafTp.map((d, i) => (
+              <div key={i} style={{ display: 'flex', gap: 10, alignItems: 'flex-start', marginBottom: 10 }}>
+                <input type="checkbox" checked={d.pilih} onChange={(e) => setDrafTp(drafTp.map((x, j) => j === i ? { ...x, pilih: e.target.checked } : x))} style={{ width: 20, height: 20, marginTop: 10 }} />
+                <label style={{ flex: 1, margin: 0 }}>TP {i + 1} ({d.teks.length}/100)<input value={d.teks} onChange={(e) => setDrafTp(drafTp.map((x, j) => j === i ? { ...x, teks: e.target.value } : x))} /></label>
+              </div>
+            ))}
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
+              <button className="primary compact" onClick={simpanDrafTp}><Save size={16} /> Simpan TP Terpilih</button>
+              <button className="iconBtn" onClick={() => setDrafTp([])}>Buang Draf</button>
+            </div>
+          </div>}
         </Neo>
         <div className="adminList">
           {tps.map((t) => (
