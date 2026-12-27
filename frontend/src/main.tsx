@@ -135,6 +135,7 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
     ['documents', FolderOpen, 'Bank Modul'],
     ['perpustakaan', Library, 'CP & TP'],
     ['program', FileText, 'Program'],
+    ['soal', Award, 'Bank Soal'],
     ['wali', Heart, 'Wali Kelas'],
     ['siswa', Users, 'Data Siswa'],
     ['absen', CheckCircle, 'Absensi'],
@@ -2503,6 +2504,139 @@ function JadwalPage({ go }: { go: (p: string) => void }) {
   );
 }
 
+
+// ---------- Bank Soal ----------
+function BankSoalPage() {
+  const [mapel, setMapel] = useState('Bahasa Indonesia');
+  const [semester, setSemester] = useState(1);
+  const [rows, setRows] = useState<Any[]>([]);
+  const [tps, setTps] = useState<Any[]>([]);
+  const [pilih, setPilih] = useState<Record<string, boolean>>({});
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  const [ready, setReady] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [ai, setAi] = useState({ tp_teks: '', materi: '', jumlah: '5', jenis_soal: 'pilihan_ganda' });
+  const [f, setF] = useState({ jenis_soal: 'pilihan_ganda', pertanyaan: '', pilihan_a: '', pilihan_b: '', pilihan_c: '', kunci: 'a', pembahasan: '' });
+  const LABEL_SOAL: Any = { pilihan_ganda: 'Pilihan Ganda', isian: 'Isian', uraian: 'Uraian' };
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+  function load() {
+    api(`/api/soal?mapel=${encodeURIComponent(mapel)}&semester=${semester}`)
+      .then((j) => { setRows(j.data || []); setReady(true); })
+      .catch((e: any) => { if (e.message === 'SOAL_BELUM_SIAP') setReady(false); else setErr(e.message); });
+    api(`/api/rapor/tp?mapel=${encodeURIComponent(mapel)}&tingkat=1&semester=${semester}`)
+      .then((j) => setTps(j.data || [])).catch(() => setTps([]));
+  }
+  useEffect(load, [mapel, semester]);
+
+  async function buatAi(e: React.FormEvent) {
+    e.preventDefault(); setErr(''); setBusy(true);
+    try {
+      const j = await api('/api/soal/generate', { method: 'POST', body: JSON.stringify({ mapel, semester, ...ai, jumlah: Number(ai.jumlah) }) });
+      load(); say(`${j.tersimpan} soal dibuatkan AI dan masuk bank soal. Periksa kunci jawabannya ya.`);
+    } catch (e: any) {
+      setErr(e.message === 'SOAL_BELUM_SIAP' ? 'Tabel bank soal belum dibuat. Jalankan SQL migrasi 0023 di D1 Console dulu.'
+        : ['USER_DAILY_LIMIT', 'USER_MINUTE_LIMIT', 'FREE_QUOTA_EXHAUSTED'].includes(e.message) ? 'Kuota AI gratis sudah habis. Coba lagi besok, atau beberapa menit lagi.' : e.message);
+    } finally { setBusy(false); }
+  }
+  async function tambahManual(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    try {
+      await api('/api/soal', { method: 'POST', body: JSON.stringify({ mapel, semester, tp_teks: ai.tp_teks, ...f }) });
+      setF({ ...f, pertanyaan: '', pilihan_a: '', pilihan_b: '', pilihan_c: '', pembahasan: '' }); load(); say('Soal ditambahkan.');
+    } catch (e: any) { setErr(e.message === 'SOAL_BELUM_SIAP' ? 'Tabel bank soal belum dibuat. Jalankan SQL migrasi 0023 di D1 Console dulu.' : e.message); }
+  }
+  async function hapus(r: Any) {
+    if (!confirm('Hapus soal ini?')) return;
+    try { await api(`/api/soal/${r.id}`, { method: 'DELETE' }); load(); } catch (e: any) { setErr(e.message); }
+  }
+  const terpilih = rows.filter((r) => pilih[r.id]);
+  function cetakLembar(denganKunci: boolean) {
+    const list = terpilih.length ? terpilih : rows;
+    const win = window.open('', '_blank');
+    if (!win) return;
+    const isi = list.map((r: Any, i: number) => {
+      const pilihan = r.jenis_soal === 'pilihan_ganda'
+        ? `<div style="margin:4px 0 0 22px">a. ${escHtml(r.pilihan_a || '')}<br>b. ${escHtml(r.pilihan_b || '')}<br>c. ${escHtml(r.pilihan_c || '')}</div>` : '';
+      const kunci = denganKunci ? `<div style="margin:4px 0 0 22px;color:#0a6b4f"><b>Kunci: ${escHtml(r.kunci || '-')}</b>${r.pembahasan ? ' — ' + escHtml(r.pembahasan) : ''}</div>` : '';
+      return `<div style="margin-bottom:16px"><b>${i + 1}.</b> ${escHtml(r.pertanyaan)}${pilihan}${kunci}</div>`;
+    }).join('');
+    win.document.write(`<html><head><title>${denganKunci ? 'Kunci Jawaban' : 'Lembar Soal'} ${escHtml(mapel)}</title><style>body{font-family:sans-serif;padding:40px;color:#222;line-height:1.55;font-size:15px}.header{border-bottom:3px solid #000;padding-bottom:12px;margin-bottom:20px;text-align:center}h1{font-size:17px;text-transform:uppercase;margin:0}</style></head><body><div class="header"><h1>${denganKunci ? 'Kunci Jawaban' : 'Lembar Soal'} ${escHtml(mapel)}</h1><p>Kelas 1 • Semester ${semester === 1 ? '1 (Ganjil)' : '2 (Genap)'}</p>${denganKunci ? '' : '<p style="text-align:left">Nama: ______________________ &nbsp; Kelas: __________</p>'}</div>${isi || '<p>Belum ada soal.</p>'}<script>window.print();<\/script></body></html>`);
+    win.document.close();
+  }
+
+  return (
+    <section>
+      <Toast msg={toast} />
+      <header className="top"><div><span className="eyebrow">ASESMEN</span><h1>Bank Soal</h1><p className="muted">Soal per mapel dan semester, dari TP. Centang soal lalu cetak lembar soal untuk siswa dan kunci jawaban untuk guru.</p></div></header>
+      {err && <div className="error">{err}</div>}
+      {!ready && <Neo><p className="muted">Fitur bank soal belum siap: jalankan SQL migrasi <b>0023_bank_soal.sql</b> sekali di D1 Console, lalu buka lagi halaman ini.</p></Neo>}
+      <Neo className="formCard">
+        <div className="pasangan">
+          <label>Mata pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}>{MAPEL_LIST.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+          <label>Semester<select value={semester} onChange={(e) => setSemester(+e.target.value)}><option value={1}>1 (Ganjil)</option><option value={2}>2 (Genap)</option></select></label>
+        </div>
+        <label style={{ marginTop: 12 }}>Tujuan Pembelajaran<select value={ai.tp_teks} onChange={(e) => setAi({ ...ai, tp_teks: e.target.value })}>
+          <option value="">— Pilih TP (atau isi materi di bawah) —</option>
+          {tps.map((t) => <option key={t.id} value={t.teks}>TP.1{semester}{t.nomor} — {t.teks}</option>)}
+        </select></label>
+      </Neo>
+      <Neo className="formCard">
+        <h2>Buatkan soal dengan AI</h2>
+        <form onSubmit={buatAi}>
+          <label>Materi<input value={ai.materi} onChange={(e) => setAi({ ...ai, materi: e.target.value })} placeholder="Contoh: suku kata diawali huruf b" /></label>
+          <div className="pasangan">
+            <label>Jenis soal<select value={ai.jenis_soal} onChange={(e) => setAi({ ...ai, jenis_soal: e.target.value })}><option value="pilihan_ganda">Pilihan Ganda (a, b, c)</option><option value="isian">Isian</option><option value="uraian">Uraian</option></select></label>
+            <label>Jumlah soal<input type="number" min={1} max={10} value={ai.jumlah} onChange={(e) => setAi({ ...ai, jumlah: e.target.value })} /></label>
+          </div>
+          <button className="primary" disabled={busy}><Sparkles size={17} /> {busy ? 'Sedang membuat soal…' : 'Buatkan Soal'}</button>
+        </form>
+      </Neo>
+      <Neo className="formCard">
+        <h2>Tambah soal manual</h2>
+        <form onSubmit={tambahManual}>
+          <label>Jenis soal<select value={f.jenis_soal} onChange={(e) => setF({ ...f, jenis_soal: e.target.value })}><option value="pilihan_ganda">Pilihan Ganda (a, b, c)</option><option value="isian">Isian</option><option value="uraian">Uraian</option></select></label>
+          <label>Pertanyaan<textarea className="form-input-premium" required value={f.pertanyaan} onChange={(e) => setF({ ...f, pertanyaan: e.target.value })} /></label>
+          {f.jenis_soal === 'pilihan_ganda' && <>
+            <label>Pilihan a<input value={f.pilihan_a} onChange={(e) => setF({ ...f, pilihan_a: e.target.value })} /></label>
+            <label>Pilihan b<input value={f.pilihan_b} onChange={(e) => setF({ ...f, pilihan_b: e.target.value })} /></label>
+            <label>Pilihan c<input value={f.pilihan_c} onChange={(e) => setF({ ...f, pilihan_c: e.target.value })} /></label>
+            <label>Kunci jawaban<select value={f.kunci} onChange={(e) => setF({ ...f, kunci: e.target.value })}><option value="a">a</option><option value="b">b</option><option value="c">c</option></select></label>
+          </>}
+          {f.jenis_soal !== 'pilihan_ganda' && <label>Kunci / jawaban yang diharapkan<input value={f.kunci === 'a' ? '' : f.kunci} onChange={(e) => setF({ ...f, kunci: e.target.value })} /></label>}
+          <label>Pembahasan<input value={f.pembahasan} onChange={(e) => setF({ ...f, pembahasan: e.target.value })} placeholder="Opsional, satu kalimat" /></label>
+          <button className="primary">Tambah Soal</button>
+        </form>
+      </Neo>
+      <Neo className="formCard">
+        <h2>{rows.length} soal {mapel} semester {semester}</h2>
+        <p className="muted">Centang soal untuk lembar ujian. Tanpa centang, semua soal ikut tercetak.</p>
+        <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
+          <button className="primary compact" onClick={() => cetakLembar(false)}><Printer size={17} /> Cetak Lembar Soal{terpilih.length ? ` (${terpilih.length})` : ''}</button>
+          <button className="iconBtn" onClick={() => cetakLembar(true)}>Cetak Kunci Jawaban</button>
+          {!!terpilih.length && <button className="iconBtn" onClick={() => setPilih({})}>Kosongkan centang</button>}
+        </div>
+      </Neo>
+      <div className="adminList">
+        {rows.map((r, i) => (
+          <Neo key={r.id} className="adminRow">
+            <label style={{ display: 'flex', gap: 10, alignItems: 'flex-start', flex: 1, cursor: 'pointer' }}>
+              <input type="checkbox" checked={!!pilih[r.id]} onChange={(e) => setPilih({ ...pilih, [r.id]: e.target.checked })} style={{ width: 20, height: 20, marginTop: 2 }} />
+              <span className="adminInfo"><b>{i + 1}. {r.pertanyaan}</b>
+                <span>{LABEL_SOAL[r.jenis_soal] || r.jenis_soal}{r.tp_teks ? ' • dari TP' : ''}</span>
+                {r.jenis_soal === 'pilihan_ganda' && <small style={{ whiteSpace: 'normal' }}>a. {r.pilihan_a} &nbsp; b. {r.pilihan_b} &nbsp; c. {r.pilihan_c}</small>}
+                <small><b>Kunci: {r.kunci || '-'}</b>{r.pembahasan ? ` — ${r.pembahasan}` : ''}</small>
+              </span>
+            </label>
+            <div className="adminActions"><button className="dangerBtn" onClick={() => hapus(r)}><Trash2 size={16} /> Hapus</button></div>
+          </Neo>
+        ))}
+        {!rows.length && ready && <Neo><p className="muted">Belum ada soal {mapel} semester {semester}. Buatkan dengan AI dari TP di atas, atau tambah manual.</p></Neo>}
+      </div>
+    </section>
+  );
+}
+
 // ---------- App ----------
 function App() {
   const [authed, setAuthed] = useState(!!localStorage.getItem('pk1_token'));
@@ -2528,6 +2662,7 @@ function App() {
         {page === 'documents' && <Documents openDoc={openDoc} setPage={setPage} />}
         {page === 'perpustakaan' && <Perpustakaan go={setPage} />}
         {page === 'program' && <ProgramPage />}
+        {page === 'soal' && <BankSoalPage />}
         {page === 'wali' && <WaliKelas />}
         {page === 'siswa' && <SiswaPage />}
         {page === 'absen' && <AbsenPage />}

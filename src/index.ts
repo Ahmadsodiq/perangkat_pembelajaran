@@ -310,6 +310,7 @@ app.use('/api/rapor*', auth);
 app.use('/api/jurnal*', auth);
 app.use('/api/program*', auth);
 app.use('/api/jadwal*', auth);
+app.use('/api/soal*', auth);
 
 // ---------- Profil ----------
 // Kolom data guru (nip, mapel, jabatan, status, telepon) ditambah di
@@ -414,7 +415,7 @@ app.get('/api/cadangan', async (c) => {
   const tabel = [
     'siswa', 'absensi', 'nilai', 'jurnal', 'wali_kelas', 'catatan_wali',
     'kunjungan_rumah', 'hari_libur', 'kkm_mapel', 'tp', 'tp_ketercapaian',
-    'catatan_rapor', 'perangkat', 'program_pembelajaran', 'jadwal_mengajar',
+    'catatan_rapor', 'perangkat', 'program_pembelajaran', 'jadwal_mengajar', 'bank_soal',
   ];
   const data: Record<string, any[]> = {};
   for (const t of tabel) {
@@ -2014,6 +2015,107 @@ app.delete('/api/jadwal/:id', async (c) => {
   if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
   await c.env.DB.prepare('DELETE FROM jadwal_mengajar WHERE id=?').bind(id).run();
   return c.json({ success: true });
+});
+
+// ---------- Bank Soal (migrasi 0023) ----------
+const JENIS_SOAL = ['pilihan_ganda', 'isian', 'uraian'];
+function soalFields(b: any) {
+  return {
+    mapel: String(b.mapel || '').trim().slice(0, 80),
+    semester: Number(b.semester) === 2 ? 2 : 1,
+    tp_teks: String(b.tp_teks || '').trim().slice(0, 300) || null,
+    jenis_soal: JENIS_SOAL.includes(b.jenis_soal) ? b.jenis_soal : 'pilihan_ganda',
+    pertanyaan: String(b.pertanyaan || '').trim().slice(0, 1000),
+    pilihan_a: String(b.pilihan_a || '').trim().slice(0, 300) || null,
+    pilihan_b: String(b.pilihan_b || '').trim().slice(0, 300) || null,
+    pilihan_c: String(b.pilihan_c || '').trim().slice(0, 300) || null,
+    kunci: String(b.kunci || '').trim().slice(0, 300) || null,
+    pembahasan: String(b.pembahasan || '').trim().slice(0, 1000) || null,
+  };
+}
+async function simpanSoal(c: any, f: any) {
+  const id = crypto.randomUUID();
+  await c.env.DB.prepare(
+    'INSERT INTO bank_soal(id,user_id,mapel,semester,tp_teks,jenis_soal,pertanyaan,pilihan_a,pilihan_b,pilihan_c,kunci,pembahasan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+  ).bind(id, c.get('userId'), f.mapel, f.semester, f.tp_teks, f.jenis_soal, f.pertanyaan, f.pilihan_a, f.pilihan_b, f.pilihan_c, f.kunci, f.pembahasan).run();
+  return id;
+}
+
+app.get('/api/soal', async (c) => {
+  const mapel = c.req.query('mapel') || '';
+  const semester = Number(c.req.query('semester') || 0);
+  try {
+    let sql = 'SELECT * FROM bank_soal WHERE user_id=?';
+    const params: any[] = [c.get('userId')];
+    if (mapel) { sql += ' AND mapel=?'; params.push(mapel); }
+    if (semester === 1 || semester === 2) { sql += ' AND semester=?'; params.push(semester); }
+    sql += ' ORDER BY created_at DESC LIMIT 500';
+    const r = await c.env.DB.prepare(sql).bind(...params).all();
+    return c.json({ data: r.results || [] });
+  } catch (e) {
+    if (programMissing(e)) return err(c, 503, 'SOAL_BELUM_SIAP');
+    throw e;
+  }
+});
+
+app.post('/api/soal', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const f = soalFields(b);
+  if (!f.mapel || !f.pertanyaan) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const id = await simpanSoal(c, f);
+    await audit(c.env.DB, c.get('userId'), 'soal_tambah', 'bank_soal', id);
+    return c.json({ success: true, id }, 201);
+  } catch (e) {
+    if (programMissing(e)) return err(c, 503, 'SOAL_BELUM_SIAP');
+    throw e;
+  }
+});
+
+app.delete('/api/soal/:id', async (c) => {
+  const id = c.req.param('id');
+  const row: any = await c.env.DB.prepare('SELECT user_id FROM bank_soal WHERE id=?').bind(id).first().catch(() => null);
+  if (!row) return err(c, 404, 'NOT_FOUND');
+  if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  await c.env.DB.prepare('DELETE FROM bank_soal WHERE id=?').bind(id).run();
+  return c.json({ success: true });
+});
+
+// Buatkan soal dengan AI dari TP/materi, langsung masuk bank soal.
+app.post('/api/soal/generate', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const mapel = String(b.mapel || '').trim().slice(0, 80);
+  const semester = Number(b.semester) === 2 ? 2 : 1;
+  const tpTeks = String(b.tp_teks || '').trim().slice(0, 300);
+  const materi = String(b.materi || '').trim().slice(0, 200);
+  const jumlah = Math.min(10, Math.max(1, Number(b.jumlah) || 5));
+  const jenis = JENIS_SOAL.includes(b.jenis_soal) ? b.jenis_soal : 'pilihan_ganda';
+  if (!mapel || (!tpTeks && !materi)) return err(c, 400, 'VALIDATION_ERROR');
+  let r: any;
+  try { r = await reserve(c.env.DB, c.get('userId')); } catch (e: any) { return quotaError(c, e); }
+  try {
+    const labelJenis = jenis === 'pilihan_ganda' ? 'pilihan ganda dengan 3 pilihan (a, b, c), hanya satu benar' : jenis === 'isian' ? 'isian singkat satu kata/frasa' : 'uraian singkat';
+    const g = await groq(c.env, r.cfg,
+      `Buat ${jumlah} soal ${labelJenis} untuk anak Kelas 1 SD, mata pelajaran ${mapel}, semester ${semester}. ${tpTeks ? 'Tujuan Pembelajaran: ' + tpTeks + '. ' : ''}${materi ? 'Materi: ' + materi + '. ' : ''}Bahasa sederhana, kalimat pendek, sesuai anak usia 6-7 tahun. Kembalikan JSON {"soal":[{"pertanyaan":"...","pilihan_a":"...","pilihan_b":"...","pilihan_c":"...","kunci":"a/b/c atau jawaban","pembahasan":"satu kalimat"}]}. Untuk isian/uraian kosongkan pilihan_a/b/c.`,
+      'Anda membantu guru Kelas 1 SD membuat soal asesmen yang sederhana dan adil. Kembalikan hanya JSON valid sesuai format yang diminta.');
+    await finish(c.env.DB, r.id, g);
+    const list = Array.isArray(g.data?.soal) ? g.data.soal.slice(0, jumlah) : [];
+    let tersimpan = 0;
+    for (const item of list) {
+      const f = soalFields({ mapel, semester, tp_teks: tpTeks, jenis_soal: jenis, ...item });
+      if (!f.pertanyaan) continue;
+      await simpanSoal(c, f);
+      tersimpan++;
+    }
+    await audit(c.env.DB, c.get('userId'), 'soal_generate', 'bank_soal', String(tersimpan));
+    return c.json({ success: true, tersimpan });
+  } catch (e: any) {
+    await c.env.DB.prepare("UPDATE ai_usage SET status='failed',error_code=? WHERE id=?").bind(String(e.message || 'ERROR').slice(0, 100), r.id).run().catch(() => {});
+    if (programMissing(e)) return err(c, 503, 'SOAL_BELUM_SIAP');
+    return quotaError(c, e);
+  }
 });
 
 // ---------- Mapel & CP ----------
