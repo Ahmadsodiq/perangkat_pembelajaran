@@ -140,6 +140,7 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
     ['absen', CheckCircle, 'Absensi'],
     ['nilai', Award, 'Nilai'],
     ['rapor', GraduationCap, 'Rapor'],
+    ['jadwal', Clock, 'Jadwal'],
     ['jurnal', BookOpen, 'Jurnal'],
     ['profile', UserRound, 'Profil'],
     ...(me.role === 'admin' ? [['admin', ShieldCheck, 'Admin'] as [string, any, string][]] : []),
@@ -2106,7 +2107,16 @@ function JurnalPage() {
   function load(k = kelas) {
     api('/api/jurnal' + (k ? `?kelas=${encodeURIComponent(k)}` : '')).then((j) => setList(j.data || [])).catch((e: any) => { if (e.message === 'AKADEMIK_BELUM_SIAP') setNotReady(true); else setErr(e.message); });
   }
-  useEffect(() => { load(''); }, []);
+  useEffect(() => {
+    load('');
+    try {
+      const preset = JSON.parse(sessionStorage.getItem('pk1_preset_jurnal') || 'null');
+      if (preset) {
+        sessionStorage.removeItem('pk1_preset_jurnal');
+        setF((prev) => ({ ...prev, kelas: preset.kelas || prev.kelas, materi: preset.materi || prev.materi }));
+      }
+    } catch { /* abaikan */ }
+  }, []);
   function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
   async function tambah(e: React.FormEvent) {
     e.preventDefault(); setErr('');
@@ -2412,6 +2422,87 @@ function ProgramPage() {
   );
 }
 
+
+// ---------- Jadwal Mengajar ----------
+function JadwalPage({ go }: { go: (p: string) => void }) {
+  const HARI_LIST = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+  const hariIni = ['Minggu', 'Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'][new Date().getDay()];
+  const [rows, setRows] = useState<Any[]>([]);
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  const [ready, setReady] = useState(true);
+  const [f, setF] = useState({ hari: 'Senin', jam_mulai: '07:00', jam_selesai: '07:35', mapel: 'Bahasa Indonesia', kelas: '', keterangan: '' });
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+  function load() {
+    api('/api/jadwal').then((j) => { setRows(j.data || []); setReady(true); })
+      .catch((e: any) => { if (e.message === 'JADWAL_BELUM_SIAP') setReady(false); else setErr(e.message); });
+  }
+  useEffect(load, []);
+  async function tambah(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    if (f.jam_selesai <= f.jam_mulai) { setErr('Jam selesai harus setelah jam mulai.'); return; }
+    try { await api('/api/jadwal', { method: 'POST', body: JSON.stringify(f) }); load(); say('Jadwal ditambahkan.'); }
+    catch (e: any) { setErr(e.message === 'JADWAL_BELUM_SIAP' ? 'Tabel jadwal belum dibuat. Jalankan SQL migrasi 0022 di D1 Console dulu.' : e.message); }
+  }
+  async function hapus(r: Any) {
+    if (!confirm(`Hapus jadwal ${r.hari} ${r.jam_mulai} ${r.mapel}?`)) return;
+    try { await api(`/api/jadwal/${r.id}`, { method: 'DELETE' }); load(); } catch (e: any) { setErr(e.message); }
+  }
+  function isiJurnal(r: Any) {
+    sessionStorage.setItem('pk1_preset_jurnal', JSON.stringify({ kelas: r.kelas, materi: r.mapel }));
+    go('jurnal');
+  }
+  function cetak() {
+    const tbody = rows.map((r: Any, i: number) => `<tr><td>${i + 1}</td><td>${escHtml(r.hari)}</td><td style="text-align:center">${escHtml(r.jam_mulai)}–${escHtml(r.jam_selesai)}</td><td>${escHtml(r.mapel)}</td><td>${escHtml(r.kelas)}</td><td>${escHtml(r.keterangan || '-')}</td></tr>`).join('');
+    cetakLaporanJendela('Jadwal Mengajar', 'Kelas 1 Fase A', '<tr><th>No</th><th>Hari</th><th>Jam</th><th>Mata Pelajaran</th><th>Kelas</th><th>Keterangan</th></tr>', tbody || '<tr><td colspan="6">Belum ada jadwal.</td></tr>', {});
+  }
+  return (
+    <section>
+      <Toast msg={toast} />
+      <header className="top"><div><span className="eyebrow">JADWAL</span><h1>Jadwal Mengajar</h1><p className="muted">Jadwal pelajaran mingguan. Hari ini <b>{hariIni}</b>{rows.some((r) => r.hari === hariIni) ? ` — ${rows.filter((r) => r.hari === hariIni).length} jam pelajaran.` : '.'} Dari tiap baris bisa langsung isi Jurnal.</p></div>
+        <button className="primary compact" onClick={cetak}><Printer size={17} /> Cetak Jadwal</button>
+      </header>
+      {err && <div className="error">{err}</div>}
+      {!ready && <Neo><p className="muted">Fitur jadwal belum siap: jalankan SQL migrasi <b>0022_jadwal_mengajar.sql</b> sekali di D1 Console, lalu buka lagi halaman ini.</p></Neo>}
+      <Neo className="formCard">
+        <h2>Tambah jadwal</h2>
+        <form onSubmit={tambah}>
+          <div className="pasangan">
+            <label>Hari<select value={f.hari} onChange={(e) => setF({ ...f, hari: e.target.value })}>{HARI_LIST.map((h) => <option key={h} value={h}>{h}</option>)}</select></label>
+            <label>Kelas<KelasSelect required value={f.kelas} onChange={(v) => setF({ ...f, kelas: v })} /></label>
+          </div>
+          <div className="pasangan">
+            <label>Jam mulai<input required type="time" value={f.jam_mulai} onChange={(e) => setF({ ...f, jam_mulai: e.target.value })} /></label>
+            <label>Jam selesai<input required type="time" value={f.jam_selesai} onChange={(e) => setF({ ...f, jam_selesai: e.target.value })} /></label>
+          </div>
+          <div className="pasangan">
+            <label>Mata pelajaran<select value={f.mapel} onChange={(e) => setF({ ...f, mapel: e.target.value })}>{MAPEL_LIST.map((m) => <option key={m} value={m}>{m}</option>)}<option value="Istirahat">Istirahat</option><option value="Upacara">Upacara</option><option value="Pembiasaan">Pembiasaan</option></select></label>
+            <label>Keterangan<input value={f.keterangan} onChange={(e) => setF({ ...f, keterangan: e.target.value })} placeholder="Opsional" /></label>
+          </div>
+          <button className="primary">Tambah Jadwal</button>
+        </form>
+      </Neo>
+      <div className="adminList">
+        {HARI_LIST.map((h) => {
+          const list = rows.filter((r) => r.hari === h);
+          return <Neo key={h} className="adminRow" style={h === hariIni ? { outline: '2px solid var(--teal)' } : undefined}>
+            <div className="adminInfo"><b>{h}{h === hariIni ? ' — hari ini' : ''}</b>
+              {!list.length && <small>Belum ada jadwal.</small>}
+              {list.map((r) => <small key={r.id} style={{ whiteSpace: 'normal' }}>{r.jam_mulai}–{r.jam_selesai} • {r.mapel} • Kelas {r.kelas}{r.keterangan ? ` • ${r.keterangan}` : ''}</small>)}
+            </div>
+            <div className="adminActions">
+              {list.map((r) => <span key={r.id} style={{ display: 'inline-flex', gap: 6 }}>
+                <button className="iconBtn" onClick={() => isiJurnal(r)}>Jurnal {r.jam_mulai}</button>
+                <button className="dangerBtn" onClick={() => hapus(r)} aria-label={`Hapus ${r.mapel} ${r.jam_mulai}`}><Trash2 size={15} /></button>
+              </span>)}
+            </div>
+          </Neo>;
+        })}
+      </div>
+    </section>
+  );
+}
+
 // ---------- App ----------
 function App() {
   const [authed, setAuthed] = useState(!!localStorage.getItem('pk1_token'));
@@ -2442,6 +2533,7 @@ function App() {
         {page === 'absen' && <AbsenPage />}
         {page === 'nilai' && <NilaiPage />}
         {page === 'rapor' && <RaporPage />}
+        {page === 'jadwal' && <JadwalPage go={setPage} />}
         {page === 'jurnal' && <JurnalPage />}
         {page === 'profile' && <Profile />}
         {page === 'admin' && <AdminUsers />}

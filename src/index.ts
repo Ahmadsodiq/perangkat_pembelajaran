@@ -309,6 +309,7 @@ app.use('/api/nilai*', auth);
 app.use('/api/rapor*', auth);
 app.use('/api/jurnal*', auth);
 app.use('/api/program*', auth);
+app.use('/api/jadwal*', auth);
 
 // ---------- Profil ----------
 // Kolom data guru (nip, mapel, jabatan, status, telepon) ditambah di
@@ -413,7 +414,7 @@ app.get('/api/cadangan', async (c) => {
   const tabel = [
     'siswa', 'absensi', 'nilai', 'jurnal', 'wali_kelas', 'catatan_wali',
     'kunjungan_rumah', 'hari_libur', 'kkm_mapel', 'tp', 'tp_ketercapaian',
-    'catatan_rapor', 'perangkat', 'program_pembelajaran',
+    'catatan_rapor', 'perangkat', 'program_pembelajaran', 'jadwal_mengajar',
   ];
   const data: Record<string, any[]> = {};
   for (const t of tabel) {
@@ -1962,6 +1963,56 @@ app.post('/api/program/:id/geser', async (c) => {
     c.env.DB.prepare('UPDATE program_pembelajaran SET urutan=? WHERE id=?').bind(tetangga.urutan, row.id),
     c.env.DB.prepare('UPDATE program_pembelajaran SET urutan=? WHERE id=?').bind(row.urutan, tetangga.id),
   ]);
+  return c.json({ success: true });
+});
+
+// ---------- Jadwal Mengajar (migrasi 0022) ----------
+const HARI_MENGAJAR = ['Senin', 'Selasa', 'Rabu', 'Kamis', 'Jumat', 'Sabtu'];
+const JAM_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+app.get('/api/jadwal', async (c) => {
+  try {
+    const r = await c.env.DB.prepare(
+      'SELECT * FROM jadwal_mengajar WHERE user_id=? ORDER BY jam_mulai ASC, created_at ASC',
+    ).bind(c.get('userId')).all();
+    const urut = (r.results || []).sort((a: any, b: any) =>
+      HARI_MENGAJAR.indexOf(a.hari) - HARI_MENGAJAR.indexOf(b.hari) || String(a.jam_mulai).localeCompare(String(b.jam_mulai)));
+    return c.json({ data: urut });
+  } catch (e) {
+    if (programMissing(e)) return err(c, 503, 'JADWAL_BELUM_SIAP');
+    throw e;
+  }
+});
+
+app.post('/api/jadwal', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const hari = String(b.hari || '').trim();
+  const mulai = String(b.jam_mulai || '').trim();
+  const selesai = String(b.jam_selesai || '').trim();
+  const mapel = String(b.mapel || '').trim().slice(0, 80);
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const keterangan = String(b.keterangan || '').trim().slice(0, 200) || null;
+  if (!HARI_MENGAJAR.includes(hari) || !JAM_RE.test(mulai) || !JAM_RE.test(selesai) || selesai <= mulai || !mapel || !kelas) return err(c, 400, 'VALIDATION_ERROR');
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.prepare(
+      'INSERT INTO jadwal_mengajar(id,user_id,hari,jam_mulai,jam_selesai,mapel,kelas,keterangan) VALUES(?,?,?,?,?,?,?,?)',
+    ).bind(id, c.get('userId'), hari, mulai, selesai, mapel, kelas, keterangan).run();
+  } catch (e) {
+    if (programMissing(e)) return err(c, 503, 'JADWAL_BELUM_SIAP');
+    throw e;
+  }
+  await audit(c.env.DB, c.get('userId'), 'jadwal_tambah', 'jadwal_mengajar', id);
+  return c.json({ success: true, id }, 201);
+});
+
+app.delete('/api/jadwal/:id', async (c) => {
+  const id = c.req.param('id');
+  const row: any = await c.env.DB.prepare('SELECT user_id FROM jadwal_mengajar WHERE id=?').bind(id).first().catch(() => null);
+  if (!row) return err(c, 404, 'NOT_FOUND');
+  if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  await c.env.DB.prepare('DELETE FROM jadwal_mengajar WHERE id=?').bind(id).run();
   return c.json({ success: true });
 });
 
