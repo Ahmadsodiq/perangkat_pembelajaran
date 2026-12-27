@@ -181,7 +181,7 @@ Kalau migrasi ini belum dijalankan, halaman Wali Kelas menampilkan pesan "migras
 
 Lanjutan dari Teacher Admin Pro. Urutan pakainya:
 
-1. **Data Siswa** — isi dulu daftar siswa (NIS, nama, jenis kelamin, kelas, tahun ajaran). Data siswa adalah milik guru yang login; guru lain tidak bisa melihatnya.
+1. **Data Siswa** — isi dulu daftar siswa (NIS, nama, jenis kelamin, kelas, tahun ajaran) plus **data orang tua** (nama ayah, nama ibu, No. WA orang tua, alamat; perlu SQL migrasi 0018 sekali jalan di D1 Console). Di daftar siswa ada tombol **WA Orang Tua** yang langsung membuka WhatsApp, tombol **Ubah** untuk mengedit semua data siswa, dan pencarian nama siswa/orang tua. Template Excel impor kini punya kolom orang tua; impor ulang file yang sama aman — siswa lama tidak digandakan, data orang tuanya dilengkapi. Data siswa adalah milik guru yang login; guru lain tidak bisa melihatnya.
 2. **Absensi** — pilih kelas dan tanggal, tandai tiap siswa H (Hadir), S (Sakit), I (Izin), atau A (Alpa), lalu Simpan. Absen hari yang sama bisa ditimpa. Tab Rekap menampilkan jumlah H/S/I/A dan persen kehadiran per siswa, bisa difilter per bulan.
 3. **Nilai** — pilih kelas, mata pelajaran, dan kategori (Harian/PR/Tugas/Projek/Portofolio/Sumatif/STS/SAS), isi skor 0–100 tiap siswa, lalu Simpan. Tab Rekap menampilkan rata-rata tiap kategori per siswa per mapel beserta rata-rata akhir (AVG), dengan format yang sama seperti Teacher Admin Pro.
 4. **Jurnal** — tulis jurnal harian: kelas, tanggal, materi, tujuan, kegiatan, dan catatan/refleksi.

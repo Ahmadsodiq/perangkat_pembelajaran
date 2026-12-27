@@ -804,6 +804,16 @@ app.get('/api/siswa', async (c) => {
   }
 });
 
+// Data orang tua siswa (migrasi 0018). Semua boleh kosong.
+function ortuFields(b: any) {
+  return {
+    nama_ayah: String(b.nama_ayah || '').trim().slice(0, 100) || null,
+    nama_ibu: String(b.nama_ibu || '').trim().slice(0, 100) || null,
+    no_wa_ortu: String(b.no_wa_ortu || '').replace(/[^0-9+]/g, '').slice(0, 20) || null,
+    alamat: String(b.alamat || '').trim().slice(0, 300) || null,
+  };
+}
+
 app.post('/api/siswa', async (c) => {
   let b: any;
   try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
@@ -812,18 +822,62 @@ app.post('/api/siswa', async (c) => {
   const jk = b.jk === 'P' ? 'P' : 'L';
   const kelas = String(b.kelas || '').trim().slice(0, 40);
   const tahun = String(b.tahun_ajaran || '').trim();
+  const o = ortuFields(b);
   if (!nis || !nama || !kelas || !TAHUN_RE.test(tahun)) return err(c, 400, 'VALIDATION_ERROR');
   const id = crypto.randomUUID();
   try {
-    await c.env.DB.prepare(
-      'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran) VALUES(?,?,?,?,?,?,?)',
-    ).bind(id, c.get('userId'), nis, nama, jk, kelas, tahun).run();
+    try {
+      await c.env.DB.prepare(
+        'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran,nama_ayah,nama_ibu,no_wa_ortu,alamat) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+      ).bind(id, c.get('userId'), nis, nama, jk, kelas, tahun, o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat).run();
+    } catch (e: any) {
+      if (String(e?.message || '').includes('no such column')) {
+        await c.env.DB.prepare(
+          'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran) VALUES(?,?,?,?,?,?,?)',
+        ).bind(id, c.get('userId'), nis, nama, jk, kelas, tahun).run();
+      } else throw e;
+    }
   } catch (e: any) {
     if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
     if (String(e?.message || '').includes('UNIQUE')) return err(c, 409, 'SISWA_SUDAH_ADA');
     throw e;
   }
   return c.json({ success: true, id }, 201);
+});
+
+// Ubah data siswa, termasuk data orang tua.
+app.patch('/api/siswa/:id', async (c) => {
+  const id = c.req.param('id');
+  const row: any = await c.env.DB.prepare('SELECT user_id FROM siswa WHERE id=?').bind(id).first().catch(() => null);
+  if (!row) return err(c, 404, 'NOT_FOUND');
+  if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const nis = String(b.nis || '').trim().slice(0, 30);
+  const nama = String(b.nama || '').trim().slice(0, 100);
+  const jk = b.jk === 'P' ? 'P' : 'L';
+  const kelas = String(b.kelas || '').trim().slice(0, 40);
+  const tahun = String(b.tahun_ajaran || '').trim();
+  const o = ortuFields(b);
+  if (!nis || !nama || !kelas || !TAHUN_RE.test(tahun)) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    try {
+      await c.env.DB.prepare(
+        'UPDATE siswa SET nis=?,nama=?,jk=?,kelas=?,tahun_ajaran=?,nama_ayah=?,nama_ibu=?,no_wa_ortu=?,alamat=? WHERE id=?',
+      ).bind(nis, nama, jk, kelas, tahun, o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat, id).run();
+    } catch (e: any) {
+      if (String(e?.message || '').includes('no such column')) {
+        await c.env.DB.prepare(
+          'UPDATE siswa SET nis=?,nama=?,jk=?,kelas=?,tahun_ajaran=? WHERE id=?',
+        ).bind(nis, nama, jk, kelas, tahun, id).run();
+      } else throw e;
+    }
+  } catch (e: any) {
+    if (String(e?.message || '').includes('UNIQUE')) return err(c, 409, 'SISWA_SUDAH_ADA');
+    throw e;
+  }
+  await audit(c.env.DB, c.get('userId'), 'ubah_siswa', 'siswa', id);
+  return c.json({ success: true });
 });
 
 // Impor massal siswa dari Excel (diproses di browser, dikirim ke sini
@@ -835,7 +889,7 @@ app.post('/api/siswa/bulk', async (c) => {
   try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
   const items = Array.isArray(b.items) ? b.items : [];
   if (!items.length || items.length > 200) return err(c, 400, 'VALIDATION_ERROR');
-  let berhasil = 0, duplikat = 0, gagal = 0;
+  let berhasil = 0, duplikat = 0, diperbarui = 0, gagal = 0;
   const errors: any[] = [];
   try {
     for (let i = 0; i < items.length; i++) {
@@ -850,15 +904,36 @@ app.post('/api/siswa/bulk', async (c) => {
         errors.push({ baris: i + 1, nis: nis || '-', alasan: 'Data tidak lengkap (NIS, Nama, Kelas, dan Tahun Ajaran wajib diisi)' });
         continue;
       }
+      const o = ortuFields(it);
       try {
-        await c.env.DB.prepare(
-          'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran) VALUES(?,?,?,?,?,?,?)',
-        ).bind(crypto.randomUUID(), c.get('userId'), nis, nama, jk, kelas, tahun).run();
+        try {
+          await c.env.DB.prepare(
+            'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran,nama_ayah,nama_ibu,no_wa_ortu,alamat) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
+          ).bind(crypto.randomUUID(), c.get('userId'), nis, nama, jk, kelas, tahun, o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat).run();
+        } catch (e: any) {
+          if (String(e?.message || '').includes('no such column')) {
+            await c.env.DB.prepare(
+              'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran) VALUES(?,?,?,?,?,?,?)',
+            ).bind(crypto.randomUUID(), c.get('userId'), nis, nama, jk, kelas, tahun).run();
+          } else throw e;
+        }
         berhasil++;
       } catch (e: any) {
         if (String(e?.message || '').includes('UNIQUE')) {
-          duplikat++;
-          errors.push({ baris: i + 1, nis, alasan: 'NIS sudah terdaftar di tahun ajaran ini' });
+          // NIS sudah ada: lengkapi data orang tuanya dari file ini,
+          // supaya impor ulang bisa dipakai mengisi WA orang tua.
+          let terisi = false;
+          try {
+            const r: any = await c.env.DB.prepare(
+              'UPDATE siswa SET nama_ayah=COALESCE(?,nama_ayah),nama_ibu=COALESCE(?,nama_ibu),no_wa_ortu=COALESCE(?,no_wa_ortu),alamat=COALESCE(?,alamat) WHERE user_id=? AND nis=? AND tahun_ajaran=?',
+            ).bind(o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat, c.get('userId'), nis, tahun).run();
+            terisi = !!(r?.meta?.changes) && !!(o.nama_ayah || o.nama_ibu || o.no_wa_ortu || o.alamat);
+          } catch { /* kolom ortu belum ada, lewati saja */ }
+          if (terisi) diperbarui++;
+          else {
+            duplikat++;
+            errors.push({ baris: i + 1, nis, alasan: 'NIS sudah terdaftar di tahun ajaran ini' });
+          }
         } else {
           gagal++;
           errors.push({ baris: i + 1, nis, alasan: 'Gagal menyimpan' });
@@ -869,7 +944,7 @@ app.post('/api/siswa/bulk', async (c) => {
     if (akademikTablesMissing(e)) return err(c, 503, 'AKADEMIK_BELUM_SIAP');
     throw e;
   }
-  return c.json({ success: true, berhasil, duplikat, gagal, errors: errors.slice(0, 20) });
+  return c.json({ success: true, berhasil, duplikat, diperbarui, gagal, errors: errors.slice(0, 20) });
 });
 
 app.delete('/api/siswa/:id', async (c) => {

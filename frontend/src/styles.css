@@ -230,6 +230,7 @@ textarea{resize:vertical;line-height:1.6}
 .adminInfo span{color:#55536a}
 .adminInfo small{color:#888}
 .adminActions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.adminRow label{display:grid;gap:8px;margin:12px 0;font-weight:600;font-size:13px}
 .adminPill{background:var(--purple);color:#fff}
 .profileCard form{text-align:left}
 .profileCard .bigAvatar{width:90px;height:90px;margin:6px auto 10px;display:grid;place-items:center;font-size:32px}

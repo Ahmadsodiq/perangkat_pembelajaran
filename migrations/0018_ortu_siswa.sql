@@ -1,0 +1,4 @@
+ALTER TABLE siswa ADD COLUMN nama_ayah TEXT;
+ALTER TABLE siswa ADD COLUMN nama_ibu TEXT;
+ALTER TABLE siswa ADD COLUMN no_wa_ortu TEXT;
+ALTER TABLE siswa ADD COLUMN alamat TEXT;
