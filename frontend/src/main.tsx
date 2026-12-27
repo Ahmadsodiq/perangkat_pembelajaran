@@ -2707,6 +2707,8 @@ function MateriPage({ go }: { go: (p: string) => void }) {
   const [detail, setDetail] = useState<Any>(null);
   const [err, setErr] = useState('');
   const [f, setF] = useState({ tp_teks: '', materi: '', pertemuan: '' });
+  const [manual, setManual] = useState({ judul: '', pertemuan: '', isi: '' });
+  const [toast, setToast] = useState('');
 
   function load() {
     api('/api/perangkat').then((j) => {
@@ -2719,6 +2721,18 @@ function MateriPage({ go }: { go: (p: string) => void }) {
   }
   useEffect(load, [mapel, semester]);
 
+  async function simpanManual(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    try {
+      await api('/api/perangkat', { method: 'POST', body: JSON.stringify({
+        jenis: 'bahan_ajar', judul: manual.judul.trim(), materi: manual.judul.trim(),
+        mapel, semester, pertemuan: manual.pertemuan ? Number(manual.pertemuan) : null,
+        content_json: { materi_pembelajaran: manual.isi.trim() },
+      }) });
+      setManual({ judul: '', pertemuan: '', isi: '' }); load();
+      setToast('Materi tersimpan.'); setTimeout(() => setToast(''), 3000);
+    } catch (e: any) { setErr(e.message); }
+  }
   function buatAi(e: React.FormEvent) {
     e.preventDefault();
     sessionStorage.setItem('pk1_preset', JSON.stringify({ jenis: 'bahan_ajar', materi: f.materi || f.tp_teks, semester, mapel }));
@@ -2742,6 +2756,7 @@ function MateriPage({ go }: { go: (p: string) => void }) {
 
   return (
     <section>
+      <Toast msg={toast} />
       <header className="top"><div><span className="eyebrow">BAHAN AJAR</span><h1>Materi Pembelajaran</h1><p className="muted">Ringkasan materi per pertemuan untuk pegangan guru dan dibagikan ke siswa. Tersimpan di Bank Modul sebagai Bahan Ajar.</p></div></header>
       {err && <div className="error">{err}</div>}
       <Neo className="formCard">
@@ -2760,6 +2775,17 @@ function MateriPage({ go }: { go: (p: string) => void }) {
           <label>Materi<input value={f.materi} onChange={(e) => setF({ ...f, materi: e.target.value })} placeholder="Contoh: suku kata diawali huruf b" /></label>
           <button className="primary"><Sparkles size={17} /> Buatkan Bahan Ajar</button>
           <p className="muted" style={{ marginTop: 10 }}>Membuka Generator dengan jenis Bahan Ajar terisi. Setelah generate dan disimpan, materinya muncul di daftar bawah ini dan di Bank Modul.</p>
+        </form>
+      </Neo>
+      <Neo className="formCard">
+        <h2>Tulis materi manual</h2>
+        <form onSubmit={simpanManual}>
+          <div className="pasangan">
+            <label>Judul materi<input required value={manual.judul} onChange={(e) => setManual({ ...manual, judul: e.target.value })} placeholder="Contoh: Suku kata diawali huruf b" /></label>
+            <label>Pertemuan ke-<input type="number" min={1} max={60} value={manual.pertemuan} onChange={(e) => setManual({ ...manual, pertemuan: e.target.value })} /></label>
+          </div>
+          <label>Isi materi<textarea className="form-input-premium" required rows={6} value={manual.isi} onChange={(e) => setManual({ ...manual, isi: e.target.value })} placeholder="Tulis atau tempel ringkasan materi di sini…" /></label>
+          <button className="primary"><Save size={17} /> Simpan Materi</button>
         </form>
       </Neo>
       <div className="adminList">

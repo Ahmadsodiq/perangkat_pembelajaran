@@ -454,7 +454,7 @@ Frontend (`main.tsx` + `styles.css` + `index.html`):
 - Tampilan lebih halus: animasi masuk, skeleton saat memuat,
   kartu terangkat saat hover, transisi 0,25 detik, tombol dan
   input dengan fokus yang jelas.
-- Menu **Materi**: bahan ajar per mapel/semester/pertemuan untuk dibaca dan dicetak dibagikan ke siswa; dibuatkan AI dari TP lewat Generator (jenis Bahan Ajar), tersimpan di Bank Modul. Tanpa SQL tambahan.
+- Menu **Materi**: bahan ajar per mapel/semester/pertemuan untuk dibaca dan dicetak dibagikan ke siswa; dibuatkan AI dari TP lewat Generator (jenis Bahan Ajar) atau ditulis manual (judul, pertemuan, isi), tersimpan di Bank Modul. Tanpa SQL tambahan.
 - Menu **Bank Soal**: soal pilihan ganda (a, b, c), isian, dan uraian per mapel/semester, terhubung ke TP. Bisa dibuatkan AI dari TP/materi (1–10 soal, periksa kunci jawabannya) atau ditambah manual. Centang soal lalu **Cetak Lembar Soal** untuk siswa dan **Cetak Kunci Jawaban** untuk guru. Perlu SQL migrasi 0023 sekali jalan di D1 Console.
 - Menu **Jadwal** (Jadwal Mengajar): jadwal mingguan Senin–Sabtu per jam, mapel, dan kelas; hari ini ditandai; tombol **Jurnal** per baris membuka Jurnal Mengajar dengan kelas dan mapel terisi; bisa dicetak. Perlu SQL migrasi 0022 sekali jalan di D1 Console.
 - Menu **Program** (ATP, Promes, Prota): satu daftar rencana per mapel/semester/tahun ajaran — pilih TP, tulis materi, alokasi JP, bulan, pertemuan. Tab ATP menampilkan urutannya (bisa digeser naik/turun), Promes mengelompokkan per bulan, Prota merangkum ganjil + genap dengan total JP setahun. Ketiganya bisa dicetak. Perlu SQL migrasi 0021 sekali jalan di D1 Console.
