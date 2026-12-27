@@ -1,0 +1,1 @@
+ALTER TABLE siswa ADD COLUMN nisn TEXT;

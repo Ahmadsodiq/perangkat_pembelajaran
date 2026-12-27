@@ -758,6 +758,7 @@ function WaliKelas() {
           {!kunjungan.length && <Neo><p className="muted">Belum ada kunjungan rumah.</p></Neo>}
         </div>
       </>}
+
     </section>
   );
 }
@@ -801,7 +802,7 @@ function SiswaPage() {
   const [err, setErr] = useState('');
   const [toast, setToast] = useState('');
   const [notReady, setNotReady] = useState(false);
-  const [f, setF] = useState({ nis: '', nama: '', jk: 'L', kelas: '', tahun_ajaran: '2025/2026', nama_ayah: '', nama_ibu: '', no_wa_ortu: '', alamat: '' });
+  const [f, setF] = useState({ nis: '', nisn: '', nama: '', jk: 'L', kelas: '', tahun_ajaran: '2025/2026', nama_ayah: '', nama_ibu: '', no_wa_ortu: '', alamat: '' });
   const [q, setQ] = useState('');
   const [editId, setEditId] = useState('');
   const [ef, setEf] = useState<Any>({});
@@ -820,12 +821,12 @@ function SiswaPage() {
   const kelasSaran = [...new Set([...daftarKelas, '1A', '1B', '1C', '1D', '1E', '1F'])];
   async function tambah(e: React.FormEvent) {
     e.preventDefault(); setErr('');
-    try { await api('/api/siswa', { method: 'POST', body: JSON.stringify(f) }); setF({ ...f, nis: '', nama: '', nama_ayah: '', nama_ibu: '', no_wa_ortu: '', alamat: '' }); load(); say('Siswa ditambahkan.'); }
+    try { await api('/api/siswa', { method: 'POST', body: JSON.stringify(f) }); setF({ ...f, nis: '', nisn: '', nama: '', nama_ayah: '', nama_ibu: '', no_wa_ortu: '', alamat: '' }); load(); say('Siswa ditambahkan.'); }
     catch (e: any) { setErr(e.message === 'SISWA_SUDAH_ADA' ? 'NIS ini sudah terdaftar di tahun ajaran itu.' : e.message); }
   }
   function mulaiEdit(s: Any) {
     setEditId(s.id);
-    setEf({ nis: s.nis || '', nama: s.nama || '', jk: s.jk || 'L', kelas: s.kelas || '', tahun_ajaran: s.tahun_ajaran || '2025/2026', nama_ayah: s.nama_ayah || '', nama_ibu: s.nama_ibu || '', no_wa_ortu: s.no_wa_ortu || '', alamat: s.alamat || '' });
+    setEf({ nis: s.nis || '', nisn: s.nisn || '', nama: s.nama || '', jk: s.jk || 'L', kelas: s.kelas || '', tahun_ajaran: s.tahun_ajaran || '2025/2026', nama_ayah: s.nama_ayah || '', nama_ibu: s.nama_ibu || '', no_wa_ortu: s.no_wa_ortu || '', alamat: s.alamat || '' });
   }
   async function simpanEdit() {
     setErr('');
@@ -845,11 +846,11 @@ function SiswaPage() {
     try {
       const XLSX = await loadXLSX();
       const ws = XLSX.utils.aoa_to_sheet([
-        ['NIS', 'Nama', 'JK', 'Kelas', 'Tahun Ajaran', 'Nama Ayah', 'Nama Ibu', 'No WA Orang Tua', 'Alamat'],
-        ['101', 'Budi Santoso', 'L', '1A', '2025/2026', 'Santoso', 'Rina', '081234567890', 'Jl. Melati No. 1'],
-        ['102', 'Siti Aminah', 'P', '1A', '2025/2026', 'Amin', 'Sari', '081298765432', 'Jl. Mawar No. 2'],
+        ['NIS', 'NISN', 'Nama', 'JK', 'Kelas', 'Tahun Ajaran', 'Nama Ayah', 'Nama Ibu', 'No WA Orang Tua', 'Alamat'],
+        ['101', '0123456789', 'Budi Santoso', 'L', '1A', '2025/2026', 'Santoso', 'Rina', '081234567890', 'Jl. Melati No. 1'],
+        ['102', '0123456790', 'Siti Aminah', 'P', '1A', '2025/2026', 'Amin', 'Sari', '081298765432', 'Jl. Mawar No. 2'],
       ]);
-      ws['!cols'] = [{ wch: 12 }, { wch: 28 }, { wch: 6 }, { wch: 10 }, { wch: 14 }, { wch: 22 }, { wch: 22 }, { wch: 18 }, { wch: 30 }];
+      ws['!cols'] = [{ wch: 12 }, { wch: 16 }, { wch: 28 }, { wch: 6 }, { wch: 10 }, { wch: 14 }, { wch: 22 }, { wch: 22 }, { wch: 18 }, { wch: 30 }];
       const wb = XLSX.utils.book_new();
       XLSX.utils.book_append_sheet(wb, ws, 'Siswa');
       XLSX.writeFile(wb, 'template-siswa.xlsx');
@@ -871,11 +872,12 @@ function SiswaPage() {
       let hIdx = -1; const col: Any = {};
       for (let i = 0; i < Math.min(aoa.length, 10); i++) {
         const cells = (aoa[i] || []).map((c: any) => String(c || '').trim().toLowerCase());
-        const hasNis = cells.findIndex((c: string) => c.includes('nis'));
+        const hasNis = cells.findIndex((c: string) => c.includes('nis') && !c.includes('nisn'));
         const hasNama = cells.findIndex((c: string) => c.includes('nama'));
         if (hasNis >= 0 && hasNama >= 0) {
           hIdx = i;
           col.nis = hasNis; col.nama = hasNama;
+          col.nisn = cells.findIndex((c: string) => c.includes('nisn'));
           col.jk = cells.findIndex((c: string) => c === 'jk' || c.includes('jenis kelamin'));
           col.kelas = cells.findIndex((c: string) => c.includes('kelas'));
           col.tahun = cells.findIndex((c: string) => c.includes('tahun'));
@@ -896,7 +898,7 @@ function SiswaPage() {
         const jkV = col.jk >= 0 ? String(r[col.jk] ?? '').trim().toUpperCase() : 'L';
         const tahunV = col.tahun >= 0 ? String(r[col.tahun] ?? '').trim() : '2025/2026';
         if (!nis && !nama && !kelasV) continue;
-        rows.push({ nis, nama, jk: jkV.startsWith('P') ? 'P' : 'L', kelas: kelasV, tahun_ajaran: tahunV, nama_ayah: col.ayah >= 0 ? String(r[col.ayah] ?? '').trim() : '', nama_ibu: col.ibu >= 0 ? String(r[col.ibu] ?? '').trim() : '', no_wa_ortu: col.wa >= 0 ? String(r[col.wa] ?? '').trim() : '', alamat: col.alamat >= 0 ? String(r[col.alamat] ?? '').trim() : '', valid: !!(nis && nama && kelasV && /^\d{4}\/\d{4}$/.test(tahunV)) });
+        rows.push({ nis, nisn: col.nisn >= 0 ? String(r[col.nisn] ?? '').trim() : '', nama, jk: jkV.startsWith('P') ? 'P' : 'L', kelas: kelasV, tahun_ajaran: tahunV, nama_ayah: col.ayah >= 0 ? String(r[col.ayah] ?? '').trim() : '', nama_ibu: col.ibu >= 0 ? String(r[col.ibu] ?? '').trim() : '', no_wa_ortu: col.wa >= 0 ? String(r[col.wa] ?? '').trim() : '', alamat: col.alamat >= 0 ? String(r[col.alamat] ?? '').trim() : '', valid: !!(nis && nama && kelasV && /^\d{4}\/\d{4}$/.test(tahunV)) });
       }
       if (!rows.length) { setErr('Tidak ada baris siswa di file ini.'); return; }
       setImpRows(rows); setImpFile(file.name);
@@ -925,7 +927,10 @@ function SiswaPage() {
         <Neo className="formCard">
           <h2>Tambah siswa</h2>
           <form onSubmit={tambah}>
-            <label>NIS<input required value={f.nis} onChange={(e) => setF({ ...f, nis: e.target.value })} /></label>
+            <div className="pasangan">
+              <label>NIS<input required value={f.nis} onChange={(e) => setF({ ...f, nis: e.target.value })} /></label>
+              <label>NISN<input value={f.nisn} onChange={(e) => setF({ ...f, nisn: e.target.value })} placeholder="10 digit" inputMode="numeric" /></label>
+            </div>
             <label>Nama lengkap<input required value={f.nama} onChange={(e) => setF({ ...f, nama: e.target.value })} /></label>
             <label>Jenis kelamin<select value={f.jk} onChange={(e) => setF({ ...f, jk: e.target.value })}><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></label>
             <label>Kelas<input required list="saran-kelas" value={f.kelas} onChange={(e) => setF({ ...f, kelas: e.target.value })} placeholder="Pilih dari daftar, atau ketik kelas baru" /></label>
@@ -943,7 +948,7 @@ function SiswaPage() {
         </Neo>
         <Neo className="formCard">
           <h2>Impor dari Excel</h2>
-          <p className="muted">File Excel (.xlsx) dengan kolom <b>NIS, Nama, JK, Kelas, Tahun Ajaran, Nama Ayah, Nama Ibu, No WA Orang Tua, Alamat</b>. Impor ulang file yang sama aman: siswa yang sudah ada tidak digandakan, data orang tuanya dilengkapi dari file.</p>
+          <p className="muted">File Excel (.xlsx) dengan kolom <b>NIS, NISN, Nama, JK, Kelas, Tahun Ajaran, Nama Ayah, Nama Ibu, No WA Orang Tua, Alamat</b>. Impor ulang file yang sama aman: siswa yang sudah ada tidak digandakan, data orang tuanya dilengkapi dari file.</p>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 12 }}>
             <button className="primary compact" onClick={unduhTemplate}><FileText size={17} /> Unduh Template Excel</button>
             <label className="primary compact" style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 8 }}>
@@ -966,7 +971,7 @@ function SiswaPage() {
         <div className="adminList">
           {list.filter((s) => !q || (s.nama + ' ' + (s.nama_ayah || '') + ' ' + (s.nama_ibu || '')).toLowerCase().includes(q.toLowerCase())).map((s) => (
             <Neo key={s.id} className="adminRow">
-              <div className="adminInfo"><b>{s.nama}</b><span>NIS {s.nis} • {s.jk === 'P' ? 'Perempuan' : 'Laki-laki'}</span><small>Kelas {s.kelas} • {s.tahun_ajaran}</small>
+              <div className="adminInfo"><b>{s.nama}</b><span>NIS {s.nis}{s.nisn ? ` • NISN ${s.nisn}` : ''} • {s.jk === 'P' ? 'Perempuan' : 'Laki-laki'}</span><small>Kelas {s.kelas} • {s.tahun_ajaran}</small>
                 {(s.nama_ayah || s.nama_ibu) && <small>Orang tua: {[s.nama_ayah, s.nama_ibu].filter(Boolean).join(' / ')}</small>}
                 {s.alamat && <small>{s.alamat}</small>}
               </div>
@@ -978,8 +983,9 @@ function SiswaPage() {
               {editId === s.id && <div style={{ flexBasis: '100%' }}>
                 <div className="pasangan">
                   <label>NIS<input value={ef.nis} onChange={(e) => setEf({ ...ef, nis: e.target.value })} /></label>
-                  <label>Nama lengkap<input value={ef.nama} onChange={(e) => setEf({ ...ef, nama: e.target.value })} /></label>
+                  <label>NISN<input value={ef.nisn} onChange={(e) => setEf({ ...ef, nisn: e.target.value })} placeholder="10 digit" inputMode="numeric" /></label>
                 </div>
+                <label>Nama lengkap<input value={ef.nama} onChange={(e) => setEf({ ...ef, nama: e.target.value })} /></label>
                 <div className="pasangan">
                   <label>Jenis kelamin<select value={ef.jk} onChange={(e) => setEf({ ...ef, jk: e.target.value })}><option value="L">Laki-laki</option><option value="P">Perempuan</option></select></label>
                   <label>Kelas<input value={ef.kelas} onChange={(e) => setEf({ ...ef, kelas: e.target.value })} /></label>
@@ -1835,7 +1841,7 @@ function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, s
         ['', '', '', '', ...tpList.map((t) => `TP.${t.tingkat}${t.semester}${t.nomor}`), 'NILAI'],
         ...siswaList.map((s, i) => {
           const rapor = nilaiRapor(s.id, mapel);
-          return [i + 1, s.nis || '', String(s.nama || '').toUpperCase(), rapor ?? '', ...tpList.map((t) => nilaiKet(s.id, t.id)), rapor === null ? '' : 'Valid'];
+          return [i + 1, s.nisn || '', String(s.nama || '').toUpperCase(), rapor ?? '', ...tpList.map((t) => nilaiKet(s.id, t.id)), rapor === null ? '' : 'Valid'];
         }),
       ];
       const ws = XLSX.utils.aoa_to_sheet(aoa);
@@ -1890,7 +1896,7 @@ function EksporRaporTab({ kelas, setKelas, semester, setSemester, tahunAjaran, s
             {siswaList.map((s, i) => (
               <tr key={s.id}>
                 <td className="noCol">{i + 1}</td>
-                <td className="namaCol"><b>{s.nama}</b><small>NIS {s.nis}</small></td>
+                <td className="namaCol"><b>{s.nama}</b><small>{s.nisn ? `NISN ${s.nisn}` : `NIS ${s.nis} — NISN belum diisi`}</small></td>
                 <td><span className="raporVal">{nilaiRapor(s.id, mapel) ?? '–'}</span></td>
                 {tpList.map((t) => (
                   <td key={t.id}>

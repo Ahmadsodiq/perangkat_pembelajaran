@@ -321,7 +321,7 @@ Menu **Rapor** sekarang punya 3 tab: **Leger & Katrol**, **Input TP**, dan **Eks
 **Tab Ekspor Nilai Rapor** — untuk file impor nilai rapor e-Rapor:
 1. Pilih Kelas, Mata Pelajaran, Semester, Tahun Ajaran. Tingkat TP diambil dari angka pertama nama kelas (kelas 1B → tingkat 1).
 2. Tabel siswa muncul dengan **Nilai Rapor** hasil katrol dari tab Leger dan kolom ketercapaian tiap TP. Isi **T** atau **R** per siswa, lalu **Simpan Ketercapaian**.
-3. **Unduh Excel Format Impor** menghasilkan file sesuai format impor nilai rapor: judul, NO, NISN, Nama Siswa, Nilai Rapor, kolom TP.111 dan seterusnya, Validasi Nilai. Kolom NISN mengambil NIS dari Data Siswa — kalau masih kosong, isi menyusul di file Excel-nya.
+3. **Unduh Excel Format Impor** menghasilkan file sesuai format impor nilai rapor: judul, NO, NISN, Nama Siswa, Nilai Rapor, kolom TP.111 dan seterusnya, Validasi Nilai. Kolom NISN mengambil NISN dari Data Siswa (kolom NISN tersendiri di samping NIS, perlu SQL migrasi 0019 sekali jalan; bisa diisi lewat form, tombol Ubah, atau kolom NISN di template Excel impor — impor ulang melengkapi NISN siswa lama). Kalau NISN belum diisi, kolomnya kosong di file Excel dan grid ekspor menandai "NISN belum diisi".
 4. **Salin untuk Excel Dapodik**: klik tombolnya, lalu tempel di file Excel dari Dapodik mulai dari kolom **Nilai Rapor** baris siswa pertama. Yang tersalin hanya nilai rapor dan ketercapaian TP (T/R) sesuai TP yang sudah diisi di tab Input TP, urutan siswa dan kolom TP sama seperti tabel di aplikasi.
 
 Fitur TP butuh tabel baru — jalankan migrasi **0016** sekali di D1 Console, tempel SQL bersih ini saja:

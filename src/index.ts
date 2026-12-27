@@ -811,6 +811,7 @@ function ortuFields(b: any) {
     nama_ibu: String(b.nama_ibu || '').trim().slice(0, 100) || null,
     no_wa_ortu: String(b.no_wa_ortu || '').replace(/[^0-9+]/g, '').slice(0, 20) || null,
     alamat: String(b.alamat || '').trim().slice(0, 300) || null,
+    nisn: String(b.nisn || '').replace(/[^0-9]/g, '').slice(0, 12) || null,
   };
 }
 
@@ -828,8 +829,8 @@ app.post('/api/siswa', async (c) => {
   try {
     try {
       await c.env.DB.prepare(
-        'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran,nama_ayah,nama_ibu,no_wa_ortu,alamat) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-      ).bind(id, c.get('userId'), nis, nama, jk, kelas, tahun, o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat).run();
+        'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran,nama_ayah,nama_ibu,no_wa_ortu,alamat,nisn) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+      ).bind(id, c.get('userId'), nis, nama, jk, kelas, tahun, o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat, o.nisn).run();
     } catch (e: any) {
       if (String(e?.message || '').includes('no such column')) {
         await c.env.DB.prepare(
@@ -863,8 +864,8 @@ app.patch('/api/siswa/:id', async (c) => {
   try {
     try {
       await c.env.DB.prepare(
-        'UPDATE siswa SET nis=?,nama=?,jk=?,kelas=?,tahun_ajaran=?,nama_ayah=?,nama_ibu=?,no_wa_ortu=?,alamat=? WHERE id=?',
-      ).bind(nis, nama, jk, kelas, tahun, o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat, id).run();
+        'UPDATE siswa SET nis=?,nama=?,jk=?,kelas=?,tahun_ajaran=?,nama_ayah=?,nama_ibu=?,no_wa_ortu=?,alamat=?,nisn=? WHERE id=?',
+      ).bind(nis, nama, jk, kelas, tahun, o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat, o.nisn, id).run();
     } catch (e: any) {
       if (String(e?.message || '').includes('no such column')) {
         await c.env.DB.prepare(
@@ -908,8 +909,8 @@ app.post('/api/siswa/bulk', async (c) => {
       try {
         try {
           await c.env.DB.prepare(
-            'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran,nama_ayah,nama_ibu,no_wa_ortu,alamat) VALUES(?,?,?,?,?,?,?,?,?,?,?)',
-          ).bind(crypto.randomUUID(), c.get('userId'), nis, nama, jk, kelas, tahun, o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat).run();
+            'INSERT INTO siswa(id,user_id,nis,nama,jk,kelas,tahun_ajaran,nama_ayah,nama_ibu,no_wa_ortu,alamat,nisn) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+          ).bind(crypto.randomUUID(), c.get('userId'), nis, nama, jk, kelas, tahun, o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat, o.nisn).run();
         } catch (e: any) {
           if (String(e?.message || '').includes('no such column')) {
             await c.env.DB.prepare(
@@ -925,9 +926,9 @@ app.post('/api/siswa/bulk', async (c) => {
           let terisi = false;
           try {
             const r: any = await c.env.DB.prepare(
-              'UPDATE siswa SET nama_ayah=COALESCE(?,nama_ayah),nama_ibu=COALESCE(?,nama_ibu),no_wa_ortu=COALESCE(?,no_wa_ortu),alamat=COALESCE(?,alamat) WHERE user_id=? AND nis=? AND tahun_ajaran=?',
-            ).bind(o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat, c.get('userId'), nis, tahun).run();
-            terisi = !!(r?.meta?.changes) && !!(o.nama_ayah || o.nama_ibu || o.no_wa_ortu || o.alamat);
+              'UPDATE siswa SET nama_ayah=COALESCE(?,nama_ayah),nama_ibu=COALESCE(?,nama_ibu),no_wa_ortu=COALESCE(?,no_wa_ortu),alamat=COALESCE(?,alamat),nisn=COALESCE(?,nisn) WHERE user_id=? AND nis=? AND tahun_ajaran=?',
+            ).bind(o.nama_ayah, o.nama_ibu, o.no_wa_ortu, o.alamat, o.nisn, c.get('userId'), nis, tahun).run();
+            terisi = !!(r?.meta?.changes) && !!(o.nama_ayah || o.nama_ibu || o.no_wa_ortu || o.alamat || o.nisn);
           } catch { /* kolom ortu belum ada, lewati saja */ }
           if (terisi) diperbarui++;
           else {
@@ -1561,7 +1562,13 @@ app.get('/api/rapor/ketercapaian', async (c) => {
   const tahunAjaran = c.req.query('tahun_ajaran') || '';
   if (!kelas || !mapel || !TAHUN_RE.test(tahunAjaran)) return err(c, 400, 'VALIDATION_ERROR');
   try {
-    const s = await c.env.DB.prepare('SELECT id,nis,nama,jk FROM siswa WHERE user_id=? AND kelas=? ORDER BY nama ASC').bind(c.get('userId'), kelas).all();
+    let s: any;
+    try {
+      s = await c.env.DB.prepare('SELECT id,nis,nisn,nama,jk FROM siswa WHERE user_id=? AND kelas=? ORDER BY nama ASC').bind(c.get('userId'), kelas).all();
+    } catch (e: any) {
+      if (!String(e?.message || '').includes('no such column')) throw e;
+      s = await c.env.DB.prepare('SELECT id,nis,nama,jk FROM siswa WHERE user_id=? AND kelas=? ORDER BY nama ASC').bind(c.get('userId'), kelas).all();
+    }
     const t = await c.env.DB.prepare(
       'SELECT id,mapel,tingkat,fase,semester,nomor,teks FROM tp WHERE user_id=? AND mapel=? AND tingkat=? AND semester=? ORDER BY nomor ASC',
     ).bind(c.get('userId'), mapel, tingkat, semester).all();
