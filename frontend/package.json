@@ -1,1 +1,17 @@
-{"name":"pk1-ui","private":true,"version":"1.0.0","type":"module","scripts":{"build":"vite build"},"dependencies":{"@vitejs/plugin-react":"latest","vite":"latest","react":"latest","react-dom":"latest","lucide-react":"latest"},"devDependencies":{}}
+{
+  "dependencies": {
+    "@vitejs/plugin-react": "6.4.0",
+    "lucide-react": "1.96.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "vite": "8.4.6"
+  },
+  "devDependencies": {},
+  "name": "pk1-ui",
+  "private": true,
+  "scripts": {
+    "build": "vite build"
+  },
+  "type": "module",
+  "version": "1.0.0"
+}

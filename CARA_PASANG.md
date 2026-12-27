@@ -460,6 +460,7 @@ Frontend (`main.tsx` + `styles.css` + `index.html`):
   benar-benar menyimpan ke server (dulu tidak berfungsi).
 - Ada tombol Salin dan Cetak di hasil generate.
 - Profil bisa diedit dan disimpan.
+- Di Profil ada **Ganti Password** sendiri (password lama wajib benar, sesi di perangkat lain langsung tidak berlaku) dan **Unduh Cadangan Data** — semua data guru (siswa, absensi, nilai, jurnal, catatan wali, TP, catatan rapor) dalam satu file JSON untuk disimpan di luar aplikasi.
 - Logout memanggil server dulu, baru menghapus token di HP.
 - Form register tidak lagi terisi nama bawaan.
 - Preview teks CP lengkap tampil di Generator.

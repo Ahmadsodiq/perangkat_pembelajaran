@@ -6,17 +6,18 @@
   font-family:'Plus Jakarta Sans',system-ui,-apple-system,sans-serif;
   color:#1c2b33;background:#dfe9e3;font-synthesis:none;
   --purple:#6a5ae0; --purple-soft:#8b7cf6; --orange:#ff7a45; --coral:#ff6d75; --cyan:#1fb6a6;
-  --bg:#dfe9e3; --ink:#1c2b33; --muted:#7d8a94; --line:#dbe5de;
-  --shadow:0 12px 32px rgba(28,55,45,.10);
+  --bg:#dfe9e3; --ink:#1c2b33; --muted:#5f6f78; --line:#dbe5de;
+  --shadow:0 4px 16px rgba(28,55,45,.08);
   --shadow-sm:0 6px 16px rgba(28,55,45,.08);
   --inset:inset 0 0 0 1px #dde6df;
-  --r:24px;
+  --r:16px;
 }
 *{box-sizing:border-box}
 html{scroll-behavior:smooth}
 body{margin:0;min-width:320px;background:var(--bg);-webkit-font-smoothing:antialiased}
 button,input,select,textarea{font:inherit;color:inherit}
-button{cursor:pointer}
+button{cursor:pointer;transition:transform .15s ease,background .18s ease,color .18s ease}
+button:active{transform:scale(.98)}
 button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #c9c2f7;outline-offset:2px}
 ::selection{background:#ddd6f7}
 
@@ -26,7 +27,7 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 @keyframes toastIn{from{opacity:0;transform:translate(-50%,10px)}to{opacity:1;transform:translate(-50%,0)}}
 .fade-up{animation:fadeUp .45s cubic-bezier(.22,.8,.3,1) both}
 .skeleton{border-radius:12px;margin:10px 0;background:linear-gradient(90deg,#e2e9e4 25%,#f2f6f3 50%,#e2e9e4 75%);background-size:200% 100%;animation:shimmer 1.4s infinite linear}
-.toast{position:fixed;left:50%;bottom:84px;transform:translateX(-50%);z-index:99;display:flex;align-items:center;gap:8px;background:#0e2233;color:#fff;padding:12px 18px;border-radius:999px;font-weight:700;font-size:14px;box-shadow:0 12px 30px rgba(0,0,0,.25);animation:toastIn .3s ease both}
+.toast{position:fixed;left:50%;bottom:calc(20px + env(safe-area-inset-bottom));max-width:min(92vw,480px);text-align:center;transform:translateX(-50%);z-index:99;display:flex;align-items:center;gap:8px;background:#0e2233;color:#fff;padding:12px 18px;border-radius:999px;font-weight:600;font-size:14px;box-shadow:0 8px 24px rgba(0,0,0,.25);animation:toastIn .3s ease both}
 
 .neo{background:#fff;border-radius:var(--r);box-shadow:var(--shadow);padding:24px;transition:transform .25s ease,box-shadow .25s ease}
 .docCard{cursor:pointer}
@@ -35,40 +36,40 @@ button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-vis
 /* Login */
 .auth{min-height:100vh;display:grid;grid-template-columns:1.15fr .85fr;gap:6vw;align-items:center;padding:6vw}
 .authArt{position:relative;padding:40px}
-.authArt h1{font-size:clamp(44px,6vw,76px);line-height:1.02;margin:18px 0 10px;color:var(--purple);letter-spacing:-.02em}
+.authArt h1{font-size:clamp(36px,4.5vw,54px);line-height:1.02;margin:18px 0 10px;color:var(--purple);letter-spacing:-.02em}
 .authArt p{max-width:520px;font-size:18px;line-height:1.7;color:#55536a}
 .authPoints{display:grid;gap:10px;margin-top:26px}
 .authPoints span{display:flex;gap:9px;align-items:center;font-weight:700;color:#4a4763}
 .authPoints svg{color:var(--purple)}
-.brandMark{width:65px;height:65px;background:var(--purple);color:#fff;border-radius:22px;display:grid;place-items:center;font-weight:800;font-size:20px;box-shadow:8px 8px 20px #cbcdd5,-8px -8px 20px #fff}
-.orb{position:absolute;border-radius:50%;filter:blur(1px);z-index:-1}
+.brandMark{width:56px;height:56px;background:var(--purple);color:#fff;border-radius:16px;display:grid;place-items:center;font-weight:700;font-size:18px}
+.orb{display:none}
 .orb.one{width:170px;height:170px;background:#ffdda9;right:5%;top:12%}
 .orb.two{width:110px;height:110px;background:#bcebed;left:7%;bottom:-18%}
 .login{max-width:480px;padding:38px;width:100%}
-.login h2{font-size:28px;margin:9px 0}
-.eyebrow{font-size:11px;font-weight:800;letter-spacing:.13em;color:#7a738f}
+.login h2{font-size:24px;margin:9px 0}
+.eyebrow{font-size:11px;font-weight:700;letter-spacing:.13em;color:#7a738f}
 .muted{color:var(--muted)}
-.login label,.formCard label,.profileCard label,.docTitleLabel{display:grid;gap:8px;margin:18px 0;font-weight:700;font-size:13px}
-input,select,textarea{width:100%;border:0;outline:0;background:#f2f6f3;box-shadow:var(--inset);border-radius:14px;padding:14px 15px;color:#28263c;transition:box-shadow .2s ease}
+.login label,.formCard label,.profileCard label,.docTitleLabel{display:grid;gap:8px;margin:18px 0;font-weight:600;font-size:13px}
+input,select,textarea{width:100%;border:0;outline:0;background:#f2f6f3;box-shadow:var(--inset);border-radius:12px;padding:13px 14px;color:#28263c;transition:box-shadow .2s ease}
 input:focus,select:focus,textarea:focus{box-shadow:var(--inset),0 0 0 3px #d9d2f7}
 textarea{resize:vertical;line-height:1.6}
 .pwRow{display:flex;gap:8px;align-items:center}
 .pwRow input{flex:1}
-.pwToggle{border:0;background:transparent;color:var(--purple);font-weight:800;font-size:13px;padding:8px;white-space:nowrap}
+.pwToggle{border:0;background:transparent;color:var(--purple);font-weight:700;font-size:13px;padding:8px;white-space:nowrap}
 
-.primary{border:0;background:linear-gradient(135deg,#8b7cf6,var(--purple));color:#fff;border-radius:15px;padding:14px 20px;font-weight:800;cursor:pointer;box-shadow:0 10px 22px rgba(106,90,224,.35);transition:transform .2s ease,box-shadow .2s ease,opacity .2s ease;display:inline-flex;align-items:center;justify-content:center;gap:8px}
-.primary:hover{transform:translateY(-2px)}
-.primary:active{transform:translateY(1px);box-shadow:var(--inset)}
+.primary{border:0;background:var(--purple);color:#fff;border-radius:12px;padding:13px 20px;min-height:44px;font-weight:600;cursor:pointer;box-shadow:0 2px 8px rgba(106,90,224,.25);transition:transform .18s ease,background .18s ease,opacity .18s ease;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.primary:hover{background:#5a4bd1}
+.primary:active{transform:scale(.98)}
 .primary:disabled{opacity:.45;cursor:not-allowed;transform:none}
 .login .primary{width:100%;margin-top:22px}
-.linkBtn,.back,.secondary{border:0;background:transparent;color:var(--purple);font-weight:800;cursor:pointer}
+.linkBtn,.back,.secondary{border:0;background:transparent;color:var(--purple);font-weight:700;cursor:pointer}
 .linkBtn{width:100%;padding:14px}
 .error{background:#ffe2e4;color:#a63842;padding:12px 14px;border-radius:12px;margin:12px 0;font-size:14px}
 
 /* Layout */
 .shell{min-height:100vh}
 /* Sidebar seperti gambar: panel navy gelap melayang dengan sudut membulat. */
-.side{position:fixed;top:14px;bottom:14px;left:14px;width:224px;background:linear-gradient(180deg,#102636,#0a1a26);color:#fff;padding:26px 16px;border-radius:28px;display:flex;flex-direction:column;z-index:20;transition:transform .3s ease;box-shadow:0 18px 40px rgba(10,26,38,.28)}
+.side{position:fixed;top:14px;bottom:14px;left:14px;width:224px;background:linear-gradient(180deg,#102636,#0a1a26);color:#fff;padding:26px 16px;border-radius:20px;display:flex;flex-direction:column;z-index:20;transition:transform .3s ease;box-shadow:0 18px 40px rgba(10,26,38,.28)}
 .side nav{overflow-y:auto;flex:1;min-height:0;scrollbar-width:thin}
 .menuFab{display:none}
 .backdrop{display:none}
@@ -81,35 +82,35 @@ textarea{resize:vertical;line-height:1.6}
    jarak antar menu jadi sangat jauh di layar tinggi (mis. mode
    desktop di HP) dan pil menu aktif ikut membesar. */
 .side nav{display:grid;gap:6px;align-content:start}
-.side button{border:0;background:transparent;color:#9db2c1;padding:12px 13px;border-radius:14px;display:flex;align-items:center;gap:12px;cursor:pointer;text-align:left;font-weight:600;font-size:14px;transition:background .2s ease,color .2s ease,transform .2s ease}
+.side button{border:0;background:transparent;color:#9db2c1;padding:12px 13px;min-height:44px;border-radius:14px;display:flex;align-items:center;gap:12px;cursor:pointer;text-align:left;font-weight:600;font-size:14px;transition:background .2s ease,color .2s ease,transform .2s ease}
 .side button:hover{background:#ffffff12;color:#fff;transform:translateX(2px)}
-.side button.active{background:#fff;color:#0e2233;font-weight:800;box-shadow:0 8px 18px rgba(0,0,0,.25)}
+.side button.active{background:#fff;color:#0e2233;font-weight:600}
 .sideUser{display:flex;align-items:center;gap:11px;padding:12px 10px 4px;color:#dbe6ec;font-weight:700;font-size:13px}
-.sideAvatar{width:38px;height:38px;border-radius:50%;background:#fff;color:#0e2233;display:grid;place-items:center;font-weight:800;flex-shrink:0}
+.sideAvatar{width:38px;height:38px;border-radius:50%;background:#fff;color:#0e2233;display:grid;place-items:center;font-weight:700;flex-shrink:0}
 .logout{margin-top:10px;color:#ffb4b4}
 .logout:hover{background:rgba(255,109,117,.14)!important;color:#ffc9cc!important}
 .content{margin-left:252px;padding:42px clamp(24px,4vw,68px) 60px;max-width:1600px}
 .top{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:26px;flex-wrap:wrap}
-.top h1{font-size:32px;margin:5px 0;letter-spacing:-.01em}
-.avatar,.bigAvatar{border:0;width:48px;height:48px;border-radius:16px;background:#eef4f0;color:var(--purple);box-shadow:var(--shadow);font-weight:800}
-.hero{background:linear-gradient(135deg,#ffffff,#eaf4ee);display:flex;justify-content:space-between;align-items:center;min-height:235px;overflow:hidden}
-.hero h2{font-size:34px;max-width:650px;margin:15px 0 8px;letter-spacing:-.01em}
+.top h1{font-size:24px;margin:5px 0;letter-spacing:-.01em}
+.avatar,.bigAvatar{border:0;width:48px;height:48px;border-radius:14px;background:#eef4f0;color:var(--ink);font-weight:700}
+.hero{background:#fff;display:flex;justify-content:space-between;align-items:center;min-height:235px;overflow:hidden}
+.hero h2{font-size:26px;max-width:650px;margin:15px 0 8px;letter-spacing:-.01em}
 .hero p{max-width:650px;color:#5c6b64}
-.heroShape{width:170px;height:170px;border-radius:50%;background:#1fb6a6;display:grid;place-items:center;color:#fff;box-shadow:inset 8px 8px 18px #159c8e,inset -8px -8px 18px #4fd1c2;flex-shrink:0}
-.pill{display:inline-block;background:#ece9fb;padding:7px 11px;border-radius:999px;color:var(--purple);font-size:12px;font-weight:800}
+.heroShape{width:120px;height:120px;border-radius:24px;background:#e6f4f1;display:grid;place-items:center;color:#0d7a52;flex-shrink:0}
+.pill{display:inline-block;background:#ece9fb;padding:7px 11px;border-radius:999px;color:var(--purple);font-size:12px;font-weight:700}
 .compact{padding:12px 17px;width:max-content}
 .stats{display:grid;grid-template-columns:repeat(3,1fr);gap:22px;margin:26px 0}
 .stats .neo{display:grid;grid-template-columns:auto 1fr;gap:4px 15px;align-items:center}
-.stats b{font-size:29px}
+.stats b{font-size:24px}
 .stats small{color:#777485}
 .statIcon{grid-row:span 2;width:54px;height:54px;border-radius:18px;display:grid;place-items:center;color:#fff}
 .violet{background:#8b7cf6}.orange{background:var(--orange)}.cyan{background:var(--cyan)}.rose{background:var(--coral)}
 .clickable{cursor:pointer}
 .waliTabs{display:flex;gap:10px;margin-bottom:20px;flex-wrap:wrap}
-.waliTabs button{padding:10px 18px;border-radius:999px;border:1px solid #e6e2f5;background:#fff;font-weight:700;color:#55536a;cursor:pointer}
+.waliTabs button{padding:10px 18px;min-height:44px;transition:background .18s ease,color .18s ease,border-color .18s ease;border-radius:999px;border:1px solid #e6e2f5;background:#fff;font-weight:700;color:#55536a;cursor:pointer}
 .waliTabs button.active{background:var(--purple);color:#fff;border-color:var(--purple)}
 .absRadios{display:flex;gap:8px;flex-wrap:wrap}
-.absRadios label{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;border:1px solid #e6e2f5;font-weight:800;color:#55536a;cursor:pointer}
+.absRadios label{display:grid;place-items:center;width:44px;height:44px;border-radius:14px;border:1px solid #e6e2f5;font-weight:700;color:#55536a;cursor:pointer}
 .absRadios label.on{background:var(--purple);color:#fff;border-color:var(--purple)}
 .absRadios input{position:absolute;opacity:0;pointer-events:none}
 /* Grid absensi bulanan: nama siswa menempel di kiri (sticky) saat
@@ -117,16 +118,16 @@ textarea{resize:vertical;line-height:1.6}
 .gridAbsenWrap{overflow:auto;max-height:72vh;border-radius:16px}
 .gridAbsen{border-collapse:separate;border-spacing:0;width:max-content;min-width:100%}
 .gridAbsen th,.gridAbsen td{border-bottom:1px solid #e6ece7;padding:6px 4px;text-align:center;font-size:12px}
-.gridAbsen thead th{position:sticky;top:0;z-index:2;background:#f2f6f3;font-weight:800;cursor:pointer;user-select:none}
+.gridAbsen thead th{position:sticky;top:0;z-index:2;background:#f2f6f3;font-weight:700;cursor:pointer;user-select:none}
 .gridAbsen thead th small{display:block;font-size:10px;color:var(--muted);font-weight:700}
-.gridAbsen .noCol{position:sticky;left:0;z-index:1;background:#fff;min-width:36px;text-align:center;font-weight:800;color:var(--muted)}
+.gridAbsen .noCol{position:sticky;left:0;z-index:1;background:#fff;min-width:36px;text-align:center;font-weight:700;color:var(--muted)}
 .gridAbsen thead th.noCol{z-index:3;background:#f2f6f3;cursor:default}
 .gridAbsen .namaCol{position:sticky;left:36px;z-index:1;background:#fff;text-align:left;min-width:170px;max-width:210px;padding-left:12px;box-shadow:6px 0 10px rgba(28,55,45,.06)}
 .gridAbsen thead th.namaCol{z-index:3;background:#f2f6f3;cursor:default}
 .gridAbsen .namaCol small{display:block;color:var(--muted);font-size:11px}
 .gridAbsen td.libur,.gridAbsen th.libur{background:#eef1ee;color:#9aa79d}
-.liburMark{color:#b7c2b9;font-weight:800}
-.absSel{width:52px;padding:7px 4px;border-radius:10px;border:1px solid #dde6df;background:#fff;font-weight:800;text-align:center;box-shadow:none}
+.liburMark{color:#b7c2b9;font-weight:700}
+.absSel{width:52px;padding:7px 4px;border-radius:10px;border:1px solid #dde6df;background:#fff;font-weight:700;text-align:center;box-shadow:none}
 .absSel.h{background:#e2f5ec;color:#0d7a52;border-color:#bfe6d2}
 .absSel.s{background:#fdf3d7;color:#9a6b00;border-color:#f0dfa8}
 .absSel.i{background:#e3edfd;color:#2456a6;border-color:#c3d5f5}
@@ -134,25 +135,25 @@ textarea{resize:vertical;line-height:1.6}
 /* Grid nilai memakai gaya tabel yang sama dengan grid absensi;
    kepala kolomnya tidak bisa diklik (bukan penanda libur). */
 .gridNilai thead th{cursor:default}
-.kolJenis{display:block;font-size:9px;font-weight:800;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
-.kolNo{display:block;font-size:13px;font-weight:900}
-.skorSel{width:52px;padding:7px 4px;border-radius:10px;border:1px solid #dde6df;background:#fff;font-weight:800;text-align:center;box-shadow:none;-moz-appearance:textfield;appearance:textfield}
+.kolJenis{display:block;font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+.kolNo{display:block;font-size:13px;font-weight:700}
+.skorSel{width:52px;padding:7px 4px;border-radius:10px;border:1px solid #dde6df;background:#fff;font-weight:700;text-align:center;box-shadow:none;-moz-appearance:textfield;appearance:textfield}
 .skorSel::-webkit-outer-spin-button,.skorSel::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 /* Nilai di bawah KKM: sel merah, perlu remedial. */
 .skorSel.kurang{background:#ffe4e6;color:#b02a35;border-color:#f5c2c7}
-.badgeTuntas{display:inline-block;padding:3px 9px;border-radius:999px;background:#e2f5ec;color:#0d7a52;font-weight:800;font-size:11px;white-space:nowrap}
-.badgeBelum{display:inline-block;padding:3px 9px;border-radius:999px;background:#ffe4e6;color:#b02a35;font-weight:800;font-size:11px;white-space:nowrap}
+.badgeTuntas{display:inline-block;padding:3px 9px;border-radius:999px;background:#e2f5ec;color:#0d7a52;font-weight:700;font-size:11px;white-space:nowrap}
+.badgeBelum{display:inline-block;padding:3px 9px;border-radius:999px;background:#ffe4e6;color:#b02a35;font-weight:700;font-size:11px;white-space:nowrap}
 /* Leger rapor: nilai hasil katrol besar, nilai asli kecil di bawahnya. */
-.raporVal{font-weight:900;font-size:15px}
+.raporVal{font-weight:700;font-size:15px}
 .raporVal.kurang{color:#b02a35}
 .raporAsli{display:block;font-size:10px;color:var(--muted);font-weight:700}
 /* Isian berpasangan sebaris (bobot Harian:SAS, MIN:MAX) — tetap dua
    kolom juga di HP, tidak ikut menumpuk seperti grid2. */
-.grupLabel{font-weight:800;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 0 0}
+.grupLabel{font-weight:700;font-size:12px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);margin:16px 0 0}
 .pasangan{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .pasangan label{margin:8px 0}
 /* Ketercapaian TP: T hijau, R merah muda. */
-.ketSel{width:56px;padding:7px 4px;border-radius:10px;border:1px solid var(--line);font-weight:900;text-align:center;background:#fff}
+.ketSel{width:56px;padding:7px 4px;border-radius:10px;border:1px solid var(--line);font-weight:700;text-align:center;background:#fff}
 .ketSel.T{background:#e2f4ec;color:#147a52;border-color:#bfe6d4}
 .ketSel.R{background:#ffe4e6;color:#b02a35;border-color:#f5c2c7}
 /* Tabel rekap (absensi, nilai, pratinjau impor): renggang dan terbaca,
@@ -162,10 +163,10 @@ textarea{resize:vertical;line-height:1.6}
 .rekapTable th{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);text-align:left;padding:10px 14px;border-bottom:2px solid var(--line);white-space:nowrap}
 .rekapTable td{padding:11px 14px;border-bottom:1px solid var(--line);white-space:nowrap}
 .rekapTable .num{text-align:center}
-.rekapTable td.nama{font-weight:800;white-space:normal;min-width:150px}
-.rekapTable td.kuat{font-weight:900;color:var(--purple)}
+.rekapTable td.nama{font-weight:700;white-space:normal;min-width:150px}
+.rekapTable td.kuat{font-weight:700;color:var(--purple)}
 .rekapTable tr.tidakValid td{background:#ffe4e6}
-.skorInput{width:96px;padding:12px 14px;border:1px solid #e6e2f5;border-radius:14px;font-weight:800;text-align:center;outline:none;background:#f8f7fd}
+.skorInput{width:96px;padding:12px 14px;border:1px solid #e6e2f5;border-radius:14px;font-weight:700;text-align:center;outline:none;background:#f8f7fd}
 .skorInput:focus{border-color:var(--purple);box-shadow:0 0 0 4px rgba(68,53,141,.1)}
 .grid2{display:grid;grid-template-columns:1.1fr .9fr;gap:22px}
 .row{display:flex;align-items:center;justify-content:space-between}
@@ -176,7 +177,7 @@ textarea{resize:vertical;line-height:1.6}
 .recentBtn:hover{color:var(--purple)}
 .recentBtn small{color:#888;white-space:nowrap}
 .steps{display:flex;justify-content:center;gap:55px;margin:18px 0 32px}
-.steps span{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#dfe7e1;color:#8d8b97;box-shadow:var(--inset);font-weight:800;position:relative;transition:all .3s ease}
+.steps span{width:34px;height:34px;border-radius:50%;display:grid;place-items:center;background:#dfe7e1;color:#8d8b97;box-shadow:var(--inset);font-weight:700;position:relative;transition:all .3s ease}
 .steps span:not(:last-child):after{content:'';height:3px;width:58px;background:#d5ddd6;position:absolute;left:34px}
 .steps .on{background:var(--purple);color:#fff;box-shadow:0 6px 14px rgba(106,90,224,.35)}
 .formCard{max-width:920px;margin:auto;padding:32px}
@@ -203,22 +204,22 @@ textarea{resize:vertical;line-height:1.6}
 .editor{max-width:1000px;margin:auto}
 .editorTop{display:flex;justify-content:space-between;align-items:flex-start;gap:16px;flex-wrap:wrap}
 .editorActions{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
-.iconBtn{border:0;background:#f2f6f3;box-shadow:var(--shadow-sm);border-radius:12px;padding:10px 14px;font-weight:700;display:inline-flex;gap:7px;align-items:center;color:#4a4763;transition:transform .2s ease}
-.iconBtn:hover{transform:translateY(-1px)}
-.dangerBtn{border:0;background:#fff0f1;color:#a63842;border-radius:12px;padding:11px 15px;font-weight:800;display:inline-flex;gap:7px;align-items:center}
+.iconBtn{border:1px solid var(--line);background:#fff;border-radius:12px;padding:10px 14px;min-height:44px;font-weight:600;display:inline-flex;gap:7px;align-items:center;color:var(--ink);transition:background .18s ease}
+.iconBtn:hover{background:#f2f6f3}
+.dangerBtn{min-height:44px;border:0;background:#fff0f1;color:#a63842;border-radius:12px;padding:11px 15px;font-weight:700;display:inline-flex;gap:7px;align-items:center}
 .doc{background:#fff;border-radius:18px;padding:22px 25px;margin:22px 0;box-shadow:inset 0 0 0 1px #edeef2}
 .doc details{border-bottom:1px solid #ececf0;padding:12px 0}
-.doc summary{text-transform:capitalize;font-weight:800;cursor:pointer}
+.doc summary{text-transform:capitalize;font-weight:700;cursor:pointer}
 .doc li{margin:7px 0;line-height:1.55}
 .doc pre{white-space:pre-wrap}
 .docField{margin:16px 0}
-.docField label{display:block;font-weight:800;margin-bottom:8px;text-transform:capitalize}
-.docTitle{font-size:22px;font-weight:800;padding:12px 14px}
+.docField label{display:block;font-weight:700;margin-bottom:8px;text-transform:capitalize}
+.docTitle{font-size:22px;font-weight:700;padding:12px 14px}
 .docs{display:grid;grid-template-columns:repeat(3,1fr);gap:22px}
 .docs h3{margin:10px 0 6px}
 .docs p{margin:0 0 10px;color:#66647a}
 .docs small{color:#777;display:flex;gap:5px;align-items:center}
-.docOpen{display:inline-flex;gap:6px;align-items:center;margin-top:12px;color:var(--purple);font-weight:800;font-size:13px}
+.docOpen{display:inline-flex;gap:6px;align-items:center;margin-top:12px;color:var(--purple);font-weight:700;font-size:13px}
 .searchBar{display:flex;gap:10px;align-items:center;background:#fff;box-shadow:var(--shadow-sm);border-radius:16px;padding:4px 16px;margin-bottom:22px;max-width:560px}
 .searchBar svg{color:#8a8797;flex-shrink:0}
 .searchBar input{box-shadow:none;background:transparent;padding:13px 0}
@@ -243,7 +244,7 @@ textarea{resize:vertical;line-height:1.6}
   .backdrop{display:block;position:fixed;inset:0;z-index:15;background:rgba(20,16,40,.45)}
   .sideClose{display:grid;place-items:center;position:absolute;top:22px;right:14px;width:36px;height:36px;border:0;border-radius:12px;background:#ffffff14;color:#fff;cursor:pointer}
   .content{margin-left:0;padding:74px 20px 30px}
-  .top h1{font-size:26px}.hero{min-height:0}.hero h2{font-size:27px}.heroShape{display:none}
+  .top h1{font-size:22px}.hero{min-height:0}.hero h2{font-size:23px}.heroShape{display:none}
   .stats{grid-template-columns:repeat(2,1fr)}.stats .neo:last-child{grid-column:span 2}.grid2{grid-template-columns:1fr}.docs{grid-template-columns:repeat(2,1fr)}
   /* Form di HP: jarak antar isian dirapatkan (margin label + gap grid
      sebelumnya bertumpuk jadi terlalu jauh). */
@@ -251,7 +252,7 @@ textarea{resize:vertical;line-height:1.6}
   .login label,.formCard label,.profileCard label{margin:9px 0}
 }
 @media(max-width:580px){
-  .content{padding:68px 15px 30px}.neo{border-radius:20px;padding:19px;box-shadow:0 8px 22px rgba(28,55,45,.09)}
+  .content{padding:68px 15px 30px}.neo{border-radius:16px;padding:16px;box-shadow:0 8px 22px rgba(28,55,45,.09)}
   .top{align-items:flex-start}.top h1{font-size:23px}.top p{font-size:13px}
   .hero{padding:24px}.hero h2{font-size:24px}.hero p{font-size:14px;line-height:1.5}
   .stats{gap:14px}.stats .neo{padding:16px;display:block}.statIcon{width:42px;height:42px;margin-bottom:12px}

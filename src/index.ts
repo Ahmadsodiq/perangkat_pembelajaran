@@ -291,6 +291,8 @@ async function adminOnly(c: any, next: any) {
 // ---------- Rute yang butuh login ----------
 app.use('/api/admin*', auth, adminOnly);
 app.use('/api/profile', auth);
+app.use('/api/profile/*', auth);
+app.use('/api/cadangan', auth);
 app.use('/api/dashboard', auth);
 app.use('/api/perangkat*', auth);
 app.use('/api/mapel', auth);
@@ -360,6 +362,76 @@ app.patch('/api/profile', async (c) => {
   await audit(c.env.DB, c.get('userId'), 'update_profil', 'user', c.get('userId'));
   const user = await getProfileUser(c.env.DB, c.get('userId'));
   return c.json({ success: true, user });
+});
+
+// Ganti password sendiri: password lama wajib benar. Sesi lama di
+// perangkat lain langsung tidak berlaku (password_changed_at).
+app.post('/api/profile/password', async (c) => {
+  if (rateLimited('ganti-pw:' + c.get('userId'), 10, 15 * 60 * 1000)) {
+    return err(c, 429, 'TOO_MANY_REQUESTS');
+  }
+  let b: any;
+  try {
+    b = await c.req.json();
+  } catch {
+    return err(c, 400, 'VALIDATION_ERROR');
+  }
+  const lama = String(b.password_lama || '');
+  const baru = String(b.password_baru || '');
+  if (baru.length < 8 || baru.length > 128) return err(c, 400, 'VALIDATION_ERROR');
+  const u: any = await c.env.DB.prepare(
+    'SELECT password_hash,password_salt FROM users WHERE id=?',
+  )
+    .bind(c.get('userId'))
+    .first();
+  if (!u || (await hashPassword(lama, u.password_salt, 100000)).hash !== u.password_hash) {
+    return err(c, 401, 'PASSWORD_LAMA_SALAH');
+  }
+  const p = await hashPassword(baru);
+  try {
+    await c.env.DB.prepare(
+      'UPDATE users SET password_hash=?,password_salt=?,password_changed_at=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',
+    )
+      .bind(p.hash, p.salt, Math.floor(Date.now() / 1000), c.get('userId'))
+      .run();
+  } catch {
+    await c.env.DB.prepare(
+      'UPDATE users SET password_hash=?,password_salt=?,updated_at=CURRENT_TIMESTAMP WHERE id=?',
+    )
+      .bind(p.hash, p.salt, c.get('userId'))
+      .run();
+  }
+  await audit(c.env.DB, c.get('userId'), 'ganti_password', 'user', c.get('userId'));
+  return c.json({ success: true });
+});
+
+// Cadangan data milik sendiri dalam satu file JSON, untuk disimpan
+// guru di luar aplikasi. Tabel yang migrasinya belum jalan dilewati.
+app.get('/api/cadangan', async (c) => {
+  const uid = c.get('userId');
+  const tabel = [
+    'siswa', 'absensi', 'nilai', 'jurnal', 'wali_kelas', 'catatan_wali',
+    'kunjungan_rumah', 'hari_libur', 'kkm_mapel', 'tp', 'tp_ketercapaian',
+    'catatan_rapor', 'perangkat',
+  ];
+  const data: Record<string, any[]> = {};
+  for (const t of tabel) {
+    try {
+      const r = await c.env.DB.prepare(`SELECT * FROM ${t} WHERE user_id=?`).bind(uid).all();
+      data[t] = r.results;
+    } catch {
+      data[t] = [];
+    }
+  }
+  try {
+    const r = await c.env.DB.prepare('SELECT * FROM rapor_pengaturan WHERE user_id=?').bind(uid).all();
+    data.rapor_pengaturan = r.results;
+  } catch {
+    data.rapor_pengaturan = [];
+  }
+  const user = await getProfileUser(c.env.DB, uid);
+  await audit(c.env.DB, uid, 'unduh_cadangan', 'user', uid);
+  return c.json({ aplikasi: 'PerangkatKelas1', dibuat_pada: new Date().toISOString(), user, data });
 });
 
 // ---------- Admin: kelola pengguna ----------

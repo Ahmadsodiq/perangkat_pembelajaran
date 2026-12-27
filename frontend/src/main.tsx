@@ -33,9 +33,10 @@ async function api(path: string, init: RequestInit = {}) {
     },
   });
   const j = await r.json().catch(() => ({}));
-  if (r.status === 401) {
+  if (r.status === 401 && localStorage.getItem('pk1_token')) {
     localStorage.removeItem('pk1_token');
     localStorage.removeItem('pk1_user');
+    sessionStorage.setItem('pk1_sesi_habis', '1');
     location.reload();
   }
   if (!r.ok) throw Object.assign(new Error(j.message || j.error || 'Permintaan gagal'), { status: r.status, data: j });
@@ -55,8 +56,8 @@ function fmtDate(s?: string) {
 }
 
 // ---------- Komponen kecil ----------
-function Neo({ children, className = '', onClick }: { children: React.ReactNode; className?: string; onClick?: () => void }) {
-  return <div onClick={onClick} className={'neo fade-up ' + className}>{children}</div>;
+function Neo({ children, className = '', onClick, style }: { children: React.ReactNode; className?: string; onClick?: () => void; style?: React.CSSProperties }) {
+  return <div onClick={onClick} style={style} className={'neo fade-up ' + className}>{children}</div>;
 }
 function Skeleton({ h = 18 }: { h?: number }) {
   return <div className="skeleton" style={{ height: h }} />;
@@ -70,9 +71,10 @@ function Toast({ msg }: { msg: string }) {
 function Login({ done }: { done: () => void }) {
   const [register, setRegister] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(() => sessionStorage.getItem('pk1_sesi_habis') ? 'Sesi masuk sudah berakhir. Silakan masuk lagi.' : '');
   const [showPw, setShowPw] = useState(false);
   const [f, setF] = useState({ nama: '', sekolah: '', email: '', password: '' });
+  useEffect(() => { sessionStorage.removeItem('pk1_sesi_habis'); }, []);
 
   async function go(e: React.FormEvent) {
     e.preventDefault();
@@ -437,7 +439,38 @@ function Profile() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [err, setErr] = useState('');
+  const [pw, setPw] = useState({ lama: '', baru: '', ulang: '' });
+  const [pwBusy, setPwBusy] = useState(false);
+  const [cadBusy, setCadBusy] = useState(false);
   useEffect(() => { api('/api/profile').then((j) => setP(j.user)).catch(() => {}); }, []);
+
+  async function gantiPassword(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    if (pw.baru.length < 8) { setErr('Password baru minimal 8 karakter.'); return; }
+    if (pw.baru !== pw.ulang) { setErr('Password baru dan ulangannya tidak sama.'); return; }
+    setPwBusy(true);
+    try {
+      await api('/api/profile/password', { method: 'POST', body: JSON.stringify({ password_lama: pw.lama, password_baru: pw.baru }) });
+      setPw({ lama: '', baru: '', ulang: '' });
+      setToast('Password sudah diganti. Sesi di perangkat lain tidak berlaku lagi.'); setTimeout(() => setToast(''), 3500);
+    } catch (e: any) {
+      setErr(e.message === 'PASSWORD_LAMA_SALAH' ? 'Password lama salah.' : e.message === 'TOO_MANY_REQUESTS' ? 'Terlalu banyak percobaan. Coba lagi 15 menit lagi.' : e.message);
+    } finally { setPwBusy(false); }
+  }
+
+  async function unduhCadangan() {
+    setCadBusy(true); setErr('');
+    try {
+      const j = await api('/api/cadangan');
+      const blob = new Blob([JSON.stringify(j, null, 2)], { type: 'application/json' });
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(blob);
+      a.download = `cadangan-perangkatkelas1-${new Date().toISOString().slice(0, 10)}.json`;
+      a.click();
+      URL.revokeObjectURL(a.href);
+      setToast('File cadangan data terunduh. Simpan di tempat aman.'); setTimeout(() => setToast(''), 3500);
+    } catch (e: any) { setErr(e.message); } finally { setCadBusy(false); }
+  }
 
   async function save(e: React.FormEvent) {
     e.preventDefault(); setBusy(true); setErr('');
@@ -468,6 +501,23 @@ function Profile() {
           <button className="primary" disabled={busy} style={{ marginTop: 18 }}><Save size={17} /> {busy ? 'Menyimpan…' : 'Simpan Profil'}</button>
         </form>}
       </Neo>
+      {p && <Neo className="profileCard" style={{ marginTop: 22 }}>
+        <form onSubmit={gantiPassword}>
+          <h3 style={{ margin: '4px 0 6px', textAlign: 'left' }}>Ganti Password</h3>
+          <p className="muted" style={{ textAlign: 'left', margin: 0 }}>Setelah diganti, sesi masuk di perangkat lain tidak berlaku lagi.</p>
+          <label>Password lama<input type="password" required value={pw.lama} onChange={(e) => setPw({ ...pw, lama: e.target.value })} autoComplete="current-password" /></label>
+          <label>Password baru<input type="password" required minLength={8} value={pw.baru} onChange={(e) => setPw({ ...pw, baru: e.target.value })} placeholder="Minimal 8 karakter" autoComplete="new-password" /></label>
+          <label>Ulangi password baru<input type="password" required minLength={8} value={pw.ulang} onChange={(e) => setPw({ ...pw, ulang: e.target.value })} autoComplete="new-password" /></label>
+          <button className="primary" disabled={pwBusy} style={{ marginTop: 14 }}><KeyRound size={17} /> {pwBusy ? 'Mengganti…' : 'Ganti Password'}</button>
+        </form>
+      </Neo>}
+      {p && <Neo className="profileCard" style={{ marginTop: 22 }}>
+        <div style={{ textAlign: 'left' }}>
+          <h3 style={{ margin: '4px 0 6px' }}>Cadangan Data</h3>
+          <p className="muted" style={{ margin: 0 }}>Unduh semua data milik Bapak/Ibu — siswa, absensi, nilai, jurnal, catatan wali, TP, dan catatan rapor — dalam satu file JSON untuk disimpan di luar aplikasi.</p>
+          <button className="primary" disabled={cadBusy} onClick={unduhCadangan} style={{ marginTop: 14 }}><Save size={17} /> {cadBusy ? 'Menyiapkan…' : 'Unduh Cadangan Data'}</button>
+        </div>
+      </Neo>}
     </section>
   );
 }
