@@ -455,7 +455,7 @@ Frontend (`main.tsx` + `styles.css` + `index.html`):
   kartu terangkat saat hover, transisi 0,25 detik, tombol dan
   input dengan fokus yang jelas.
 - Menu **CP & TP** (Perpustakaan): baca CP Fase A per mapel dengan pencarian kata; TP per mapel dan semester ganjil/genap bisa ditambah, dihapus, dicetak, dan dari tiap TP ada tombol **Modul Ajar** / **LKPD** yang membuka Generator dengan materi terisi dari TP itu (tinggal pilih elemen CP-nya). TP yang sama dipakai untuk ketercapaian rapor.
-- Dokumen Saya: ada pencarian, klik untuk buka detail, edit
+- **Bank Modul & LKPD** (menu Bank Modul, dulu Dokumen Saya): perangkat tersusun per mapel, semester ganjil/genap, dan pertemuan, dengan saringan jenis/mapel/semester. Generator kini menanyakan semester dan pertemuan ke-berapa, jadi hasil generate langsung masuk bank dengan labelnya. Dokumen lama bisa dilengkapi mapel/semester/pertemuannya lewat buka dokumen lalu Simpan. Perlu SQL migrasi 0020 sekali jalan di D1 Console. Ada pencarian, klik untuk buka detail, edit
   judul/status, dan hapus dengan konfirmasi.
 - Editor draf AI bisa diedit per bagian dan tombol Simpan
   benar-benar menyimpan ke server (dulu tidak berfungsi).

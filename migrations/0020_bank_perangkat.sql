@@ -1,0 +1,3 @@
+ALTER TABLE perangkat ADD COLUMN mapel TEXT;
+ALTER TABLE perangkat ADD COLUMN semester INTEGER;
+ALTER TABLE perangkat ADD COLUMN pertemuan INTEGER;

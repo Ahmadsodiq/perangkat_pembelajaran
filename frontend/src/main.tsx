@@ -132,7 +132,7 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
   const items: [string, any, string][] = [
     ['dashboard', Home, 'Beranda'],
     ['generator', PlusCircle, 'Buat'],
-    ['documents', FolderOpen, 'Dokumen'],
+    ['documents', FolderOpen, 'Bank Modul'],
     ['perpustakaan', Library, 'CP & TP'],
     ['wali', Heart, 'Wali Kelas'],
     ['siswa', Users, 'Data Siswa'],
@@ -234,6 +234,7 @@ function Generator({ onSaved }: { onSaved: () => void }) {
   const [material, setMaterial] = useState<Any>(null);
   const [jenis, setJenis] = useState('modul_ajar');
   const [topic, setTopic] = useState('');
+  const [pertemuan, setPertemuan] = useState('');
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<Any>(null);
@@ -278,9 +279,9 @@ function Generator({ onSaved }: { onSaved: () => void }) {
         const detail = material ? await api('/api/materi-buku/' + material.id) : null;
         const cpId = detail?.cp?.[0]?.id;
         if (!cpId) throw new Error('CP materi belum tersedia');
-        j = await api('/api/generate-mulok', { method: 'POST', body: JSON.stringify({ jenis, cp_mulok_id: cpId, materi: material.judul_materi, judul: `${JENIS_LABEL[jenis]} • ${material.judul_materi}` }) });
+        j = await api('/api/generate-mulok', { method: 'POST', body: JSON.stringify({ jenis, cp_mulok_id: cpId, materi: material.judul_materi, judul: `${JENIS_LABEL[jenis]} • ${material.judul_materi}`, mapel: 'Muatan Lokal Bahasa Jawa', semester, pertemuan: pertemuan ? Number(pertemuan) : null }) });
       } else {
-        j = await api('/api/generate', { method: 'POST', body: JSON.stringify({ jenis, cp_id: cp, materi: topic, semester, alokasi_waktu: '2 JP' }) });
+        j = await api('/api/generate', { method: 'POST', body: JSON.stringify({ jenis, cp_id: cp, materi: topic, semester, alokasi_waktu: '2 JP', mapel: mapel.find((m) => m.id === selectedMapel)?.nama || '', pertemuan: pertemuan ? Number(pertemuan) : null }) });
       }
       setResult(j); setDocId(j.id || ''); setStep(4);
     } catch (e: any) {
@@ -324,7 +325,10 @@ function Generator({ onSaved }: { onSaved: () => void }) {
       {step === 2 && <Neo className="formCard"><button className="back" onClick={() => setStep(1)}><ArrowLeft /> Kembali</button>
         {source === 'jawa' ? <>
           <h2>Wasis Basa Kelas 1</h2>
-          <label>Semester<select value={semester} onChange={(e) => { setSemester(+e.target.value); setMaterial(null); }}><option value="1">Semester 1 (Ganjil)</option><option value="2">Semester 2 (Genap)</option></select></label>
+          <div className="pasangan">
+            <label>Semester<select value={semester} onChange={(e) => { setSemester(+e.target.value); setMaterial(null); }}><option value="1">Semester 1 (Ganjil)</option><option value="2">Semester 2 (Genap)</option></select></label>
+            <label>Pertemuan ke-<input type="number" min={1} max={60} value={pertemuan} onChange={(e) => setPertemuan(e.target.value)} placeholder="Contoh: 3" /></label>
+          </div>
           <div className="materialList">{materials.map((m) => <button onClick={() => setMaterial(m)} className={material?.id === m.id ? 'material selected' : 'material'} key={m.id}><div><b>{m.wulangan}</b><span>{m.judul_materi}</span></div><small>Hal. {m.halaman_mulai}{m.halaman_selesai !== m.halaman_mulai ? `–${m.halaman_selesai}` : ''}</small></button>)}</div>
         </> : <>
           <h2>Kurikulum Nasional</h2>
@@ -332,6 +336,10 @@ function Generator({ onSaved }: { onSaved: () => void }) {
           <label>Capaian Pembelajaran<select value={cp} onChange={(e) => setCp(e.target.value)}><option value="">Pilih elemen / CP</option>{cps.map((x) => <option value={x.id} key={x.id}>{x.elemen}</option>)}</select></label>
           {cpDetail && <div className="cpPreview"><b>{cpDetail.elemen}</b><p>{cpDetail.cp}</p><small>Sumber: {cpDetail.sumber || '—'}</small></div>}
           <label>Materi<input value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Contoh: Penjumlahan bilangan 1–10" /></label>
+          <div className="pasangan">
+            <label>Semester<select value={semester} onChange={(e) => setSemester(+e.target.value)}><option value={1}>1 (Ganjil)</option><option value={2}>2 (Genap)</option></select></label>
+            <label>Pertemuan ke-<input type="number" min={1} max={60} value={pertemuan} onChange={(e) => setPertemuan(e.target.value)} placeholder="Contoh: 3" /></label>
+          </div>
         </>}
         <button disabled={source === 'jawa' ? !material : (!cp || !topic.trim())} className="primary next" onClick={() => setStep(3)}>Lanjut <ChevronRight /></button>
       </Neo>}
@@ -376,6 +384,9 @@ function Documents({ openDoc, setPage }: { openDoc: Any | null; setPage: (p: str
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [q, setQ] = useState('');
+  const [fJenis, setFJenis] = useState('');
+  const [fMapel, setFMapel] = useState('');
+  const [fSemester, setFSemester] = useState('');
 
   useEffect(() => { setSel(openDoc); }, [openDoc]);
   useEffect(() => { api('/api/perangkat').then((j) => setDocs(j.data || [])).catch(() => setDocs([])); }, []);
@@ -384,7 +395,11 @@ function Documents({ openDoc, setPage }: { openDoc: Any | null; setPage: (p: str
     else setDetail(null);
   }, [sel]);
 
-  const filtered = (docs || []).filter((d) => !q || (d.judul + ' ' + d.materi + ' ' + d.jenis).toLowerCase().includes(q.toLowerCase()));
+  const mapelAda = [...new Set((docs || []).map((d) => d.mapel).filter(Boolean))].sort();
+  const filtered = (docs || [])
+    .filter((d) => (!q || (d.judul + ' ' + d.materi + ' ' + d.jenis + ' ' + (d.mapel || '')).toLowerCase().includes(q.toLowerCase()))
+      && (!fJenis || d.jenis === fJenis) && (!fMapel || d.mapel === fMapel) && (!fSemester || String(d.semester || '') === fSemester))
+    .sort((a, b) => (a.semester || 9) - (b.semester || 9) || (a.pertemuan || 99) - (b.pertemuan || 99));
 
   async function saveDetail() {
     if (!detail) return;
@@ -392,8 +407,8 @@ function Documents({ openDoc, setPage }: { openDoc: Any | null; setPage: (p: str
     try {
       let content = {};
       try { content = JSON.parse(detail.content_json || '{}'); } catch { content = {}; }
-      await api('/api/perangkat/' + detail.id, { method: 'PUT', body: JSON.stringify({ judul: detail.judul, materi: detail.materi, content_json: content, status: detail.status }) });
-      setToast('Perubahan tersimpan.'); setDocs((docs || []).map((d) => d.id === detail.id ? { ...d, judul: detail.judul, status: detail.status } : d));
+      await api('/api/perangkat/' + detail.id, { method: 'PUT', body: JSON.stringify({ judul: detail.judul, materi: detail.materi, content_json: content, status: detail.status, mapel: detail.mapel || '', semester: detail.semester ? Number(detail.semester) : null, pertemuan: detail.pertemuan ? Number(detail.pertemuan) : null }) });
+      setToast('Perubahan tersimpan.'); setDocs((docs || []).map((d) => d.id === detail.id ? { ...d, judul: detail.judul, status: detail.status, mapel: detail.mapel, semester: detail.semester, pertemuan: detail.pertemuan } : d));
       setTimeout(() => setToast(''), 2500);
     } finally { setBusy(false); }
   }
@@ -414,7 +429,14 @@ function Documents({ openDoc, setPage }: { openDoc: Any | null; setPage: (p: str
           <span className="pill">{JENIS_LABEL[detail.jenis] || detail.jenis}</span>
           <label className="docTitleLabel">Judul<input className="docTitle" value={detail.judul} onChange={(e) => setDetail({ ...detail, judul: e.target.value })} /></label>
           <label>Materi<input value={detail.materi || ''} onChange={(e) => setDetail({ ...detail, materi: e.target.value })} /></label>
-          <label>Status<select value={detail.status} onChange={(e) => setDetail({ ...detail, status: e.target.value })}><option value="draft">Draft</option><option value="selesai">Selesai</option><option value="arsip">Arsip</option></select></label>
+          <div className="pasangan">
+            <label>Mata pelajaran<select value={detail.mapel || ''} onChange={(e) => setDetail({ ...detail, mapel: e.target.value })}><option value="">— Belum diisi —</option>{MAPEL_LIST.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+            <label>Status<select value={detail.status} onChange={(e) => setDetail({ ...detail, status: e.target.value })}><option value="draft">Draft</option><option value="selesai">Selesai</option><option value="arsip">Arsip</option></select></label>
+          </div>
+          <div className="pasangan">
+            <label>Semester<select value={detail.semester || ''} onChange={(e) => setDetail({ ...detail, semester: e.target.value })}><option value="">— Belum diisi —</option><option value={1}>1 (Ganjil)</option><option value={2}>2 (Genap)</option></select></label>
+            <label>Pertemuan ke-<input type="number" min={1} max={60} value={detail.pertemuan || ''} onChange={(e) => setDetail({ ...detail, pertemuan: e.target.value })} /></label>
+          </div>
           <div className="doc">{Object.entries(content).map(([k, v]: any) => (
             <details open key={k}><summary>{FIELD_LABEL[k] || prettyKey(k)}</summary><div>{Array.isArray(v) ? <ul>{v.map((a: any, i: number) => <li key={i}>{typeof a === 'string' ? a : JSON.stringify(a)}</li>)}</ul> : typeof v === 'object' ? <pre>{JSON.stringify(v, null, 2)}</pre> : String(v)}</div></details>
           ))}</div>
@@ -430,20 +452,30 @@ function Documents({ openDoc, setPage }: { openDoc: Any | null; setPage: (p: str
   return (
     <section>
       <Toast msg={toast} />
-      <header className="top"><div><span className="eyebrow">ARSIP</span><h1>Dokumen Saya</h1><p className="muted">Klik sebuah dokumen untuk melihat, mengedit, atau menghapusnya.</p></div></header>
-      <div className="searchBar"><Search size={18} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari judul, materi, atau jenis…" /></div>
+      <header className="top"><div><span className="eyebrow">BANK PERANGKAT</span><h1>Bank Modul &amp; LKPD</h1><p className="muted">Semua modul ajar, LKPD, dan perangkat lain tersusun per mapel, semester, dan pertemuan. Klik untuk membuka, mengedit, atau mencetak.</p></div></header>
+      <div className="searchBar"><Search size={18} /><input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Cari judul, materi, mapel…" /></div>
+      <Neo className="formCard" style={{ marginBottom: 16 }}>
+        <div className="pasangan">
+          <label>Jenis<select value={fJenis} onChange={(e) => setFJenis(e.target.value)}><option value="">Semua jenis</option>{Object.entries(JENIS_LABEL).map(([v, l]) => <option key={v} value={v}>{l}</option>)}</select></label>
+          <label>Mata pelajaran<select value={fMapel} onChange={(e) => setFMapel(e.target.value)}><option value="">Semua mapel</option>{mapelAda.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+        </div>
+        <label>Semester<select value={fSemester} onChange={(e) => setFSemester(e.target.value)}><option value="">Ganjil &amp; Genap</option><option value={1}>1 (Ganjil)</option><option value={2}>2 (Genap)</option></select></label>
+        <p className="muted" style={{ marginTop: 8 }}>{filtered.length} perangkat tampil, urut semester lalu pertemuan. Dokumen lama yang belum punya mapel/semester bisa dilengkapi lewat tombol buka lalu Simpan.</p>
+      </Neo>
       {!docs && <><Skeleton h={90} /><Skeleton h={90} /><Skeleton h={90} /></>}
       <div className="docs">
         {filtered.map((d) => (
           <Neo key={d.id} className="docCard" onClick={() => setSel(d)}>
             <span className="pill">{JENIS_LABEL[d.jenis] || d.jenis}</span>
+            {d.mapel && <span className="pill" style={{ marginLeft: 6 }}>{d.mapel}</span>}
+            {d.semester && <span className="pill" style={{ marginLeft: 6 }}>Sem. {d.semester}{d.pertemuan ? ` • Pert. ${d.pertemuan}` : ''}</span>}
             <h3>{d.judul}</h3><p>{d.materi}</p>
             <small><Clock size={13} /> {d.status} • {fmtDate(d.updated_at || d.created_at)}</small>
             <span className="docOpen"><Eye size={16} /> Buka</span>
           </Neo>
         ))}
       </div>
-      {docs && !filtered.length && <Neo><p className="muted">{q ? 'Tidak ada dokumen yang cocok dengan pencarian.' : 'Belum ada dokumen tersimpan.'}</p><button className="primary compact" onClick={() => setPage('generator')}><PlusCircle size={17} /> Buat Perangkat Pertama</button></Neo>}
+      {docs && !filtered.length && <Neo><p className="muted">{q || fJenis || fMapel || fSemester ? 'Tidak ada perangkat yang cocok dengan saringan.' : 'Belum ada perangkat tersimpan.'}</p><button className="primary compact" onClick={() => setPage('generator')}><PlusCircle size={17} /> Buat Perangkat Pertama</button></Neo>}
     </section>
   );
 }

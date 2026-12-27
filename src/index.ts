@@ -1796,6 +1796,17 @@ app.get('/api/perangkat/:id', async (c) => {
   return c.json({ data: d });
 });
 
+// Bank perangkat: mapel, semester (1 ganjil / 2 genap), pertemuan.
+function bankFields(b: any) {
+  const semester = Number(b?.semester);
+  const pertemuan = Number(b?.pertemuan);
+  return {
+    mapel: String(b?.mapel || '').trim().slice(0, 80) || null,
+    semester: semester === 1 || semester === 2 ? semester : null,
+    pertemuan: Number.isInteger(pertemuan) && pertemuan >= 1 && pertemuan <= 60 ? pertemuan : null,
+  };
+}
+
 app.post('/api/perangkat', async (c) => {
   let b: any;
   try {
@@ -1810,11 +1821,17 @@ app.post('/api/perangkat', async (c) => {
     return err(c, 400, 'VALIDATION_ERROR');
   }
   const id = crypto.randomUUID();
-  await c.env.DB.prepare(
-    "INSERT INTO perangkat(id,user_id,jenis,judul,materi,content_json,status) VALUES(?,?,?,?,?,?,'draft')",
-  )
-    .bind(id, c.get('userId'), jenis, judul, materi || null, JSON.stringify(b.content_json || {}))
-    .run();
+  const bank = bankFields(b);
+  try {
+    await c.env.DB.prepare(
+      "INSERT INTO perangkat(id,user_id,jenis,judul,materi,content_json,status,mapel,semester,pertemuan) VALUES(?,?,?,?,?,?,'draft',?,?,?)",
+    ).bind(id, c.get('userId'), jenis, judul, materi || null, JSON.stringify(b.content_json || {}), bank.mapel, bank.semester, bank.pertemuan).run();
+  } catch (e: any) {
+    if (!String(e?.message || '').includes('no such column')) throw e;
+    await c.env.DB.prepare(
+      "INSERT INTO perangkat(id,user_id,jenis,judul,materi,content_json,status) VALUES(?,?,?,?,?,?,'draft')",
+    ).bind(id, c.get('userId'), jenis, judul, materi || null, JSON.stringify(b.content_json || {})).run();
+  }
   await audit(c.env.DB, c.get('userId'), 'buat_perangkat', 'perangkat', id);
   return c.json({ success: true, id }, 201);
 });
@@ -1839,11 +1856,17 @@ app.put('/api/perangkat/:id', async (c) => {
     .bind(id, c.get('userId'))
     .first();
   if (!cur) return err(c, 404, 'NOT_FOUND');
-  await c.env.DB.prepare(
-    "UPDATE perangkat SET judul=?,materi=?,content_json=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?",
-  )
-    .bind(judul, materi || null, JSON.stringify(b.content_json || {}), status, id, c.get('userId'))
-    .run();
+  const bank = bankFields(b);
+  try {
+    await c.env.DB.prepare(
+      "UPDATE perangkat SET judul=?,materi=?,content_json=?,status=?,mapel=?,semester=?,pertemuan=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?",
+    ).bind(judul, materi || null, JSON.stringify(b.content_json || {}), status, bank.mapel, bank.semester, bank.pertemuan, id, c.get('userId')).run();
+  } catch (e: any) {
+    if (!String(e?.message || '').includes('no such column')) throw e;
+    await c.env.DB.prepare(
+      "UPDATE perangkat SET judul=?,materi=?,content_json=?,status=?,updated_at=CURRENT_TIMESTAMP WHERE id=? AND user_id=?",
+    ).bind(judul, materi || null, JSON.stringify(b.content_json || {}), status, id, c.get('userId')).run();
+  }
   await audit(c.env.DB, c.get('userId'), 'ubah_perangkat', 'perangkat', id);
   return c.json({ success: true });
 });
@@ -2096,7 +2119,7 @@ app.get('/api/ai/quota', async (c) => {
   });
 });
 
-async function create(c: any, jenis: string, materi: string, cptext: string, title?: string) {
+async function create(c: any, jenis: string, materi: string, cptext: string, title?: string, bank?: any) {
   if (!JENIS_PERANGKAT.includes(jenis as any)) throw Error('VALIDATION_ERROR');
   if (!materi || materi.trim().length < 3 || materi.length > 200) {
     throw Error('VALIDATION_ERROR');
@@ -2111,11 +2134,17 @@ async function create(c: any, jenis: string, materi: string, cptext: string, tit
     await finish(c.env.DB, r.id, g);
     const id = crypto.randomUUID();
     const judul = title || g.data.judul || materi;
-    await c.env.DB.prepare(
-      "INSERT INTO perangkat(id,user_id,jenis,judul,materi,content_json,status) VALUES(?,?,?,?,?,?,'draft')",
-    )
-      .bind(id, c.get('userId'), jenis, judul, materi, JSON.stringify(g.data))
-      .run();
+    const bf = bankFields(bank || {});
+    try {
+      await c.env.DB.prepare(
+        "INSERT INTO perangkat(id,user_id,jenis,judul,materi,content_json,status,mapel,semester,pertemuan) VALUES(?,?,?,?,?,?,'draft',?,?,?)",
+      ).bind(id, c.get('userId'), jenis, judul, materi, JSON.stringify(g.data), bf.mapel, bf.semester, bf.pertemuan).run();
+    } catch (e: any) {
+      if (!String(e?.message || '').includes('no such column')) throw e;
+      await c.env.DB.prepare(
+        "INSERT INTO perangkat(id,user_id,jenis,judul,materi,content_json,status) VALUES(?,?,?,?,?,?,'draft')",
+      ).bind(id, c.get('userId'), jenis, judul, materi, JSON.stringify(g.data)).run();
+    }
     await audit(c.env.DB, c.get('userId'), 'generate_perangkat', 'perangkat', id);
     return c.json({ success: true, id, data: g.data, usage: g.usage });
   } catch (e: any) {
@@ -2151,7 +2180,7 @@ app.post('/api/generate-mulok', async (c) => {
       .bind(b.cp_mulok_id)
       .first();
     if (!cp) return err(c, 404, 'CP_MULOK_NOT_FOUND');
-    return create(c, b.jenis || 'modul_ajar', b.materi, cp.capaian, b.judul);
+    return create(c, b.jenis || 'modul_ajar', b.materi, cp.capaian, b.judul, b);
   } catch (e: any) {
     if (e.message === 'VALIDATION_ERROR') return err(c, 400, 'VALIDATION_ERROR');
     return quotaError(c, e);
@@ -2167,7 +2196,7 @@ app.post('/api/generate', async (c) => {
       .bind(b.cp_id)
       .first();
     if (!cp) return err(c, 404, 'CP_NOT_FOUND');
-    return create(c, b.jenis, b.materi, cp.cp, b.judul);
+    return create(c, b.jenis, b.materi, cp.cp, b.judul, b);
   } catch (e: any) {
     if (e.message === 'VALIDATION_ERROR') return err(c, 400, 'VALIDATION_ERROR');
     return quotaError(c, e);
