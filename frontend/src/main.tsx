@@ -136,6 +136,7 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
     ['perpustakaan', Library, 'CP & TP'],
     ['program', FileText, 'Program'],
     ['soal', Award, 'Bank Soal'],
+    ['materi', BookOpen, 'Materi'],
     ['wali', Heart, 'Wali Kelas'],
     ['siswa', Users, 'Data Siswa'],
     ['absen', CheckCircle, 'Absensi'],
@@ -2637,6 +2638,98 @@ function BankSoalPage() {
   );
 }
 
+
+// ---------- Materi / Bahan Ajar ----------
+// Bahan ajar adalah perangkat jenis bahan_ajar di Bank Modul, ditampilkan
+// khusus di sini per mapel/semester/pertemuan untuk dibaca dan dicetak.
+function MateriPage({ go }: { go: (p: string) => void }) {
+  const [mapel, setMapel] = useState('Bahasa Indonesia');
+  const [semester, setSemester] = useState(1);
+  const [rows, setRows] = useState<Any[]>([]);
+  const [tps, setTps] = useState<Any[]>([]);
+  const [buka, setBuka] = useState('');
+  const [detail, setDetail] = useState<Any>(null);
+  const [err, setErr] = useState('');
+  const [f, setF] = useState({ tp_teks: '', materi: '', pertemuan: '' });
+
+  function load() {
+    api('/api/perangkat').then((j) => {
+      const list = (j.data || []).filter((d: Any) => d.jenis === 'bahan_ajar' && d.mapel === mapel && Number(d.semester || 1) === semester);
+      list.sort((a: Any, b: Any) => (a.pertemuan || 99) - (b.pertemuan || 99));
+      setRows(list);
+    }).catch((e: any) => setErr(e.message));
+    api(`/api/rapor/tp?mapel=${encodeURIComponent(mapel)}&tingkat=1&semester=${semester}`)
+      .then((j) => setTps(j.data || [])).catch(() => setTps([]));
+  }
+  useEffect(load, [mapel, semester]);
+
+  function buatAi(e: React.FormEvent) {
+    e.preventDefault();
+    sessionStorage.setItem('pk1_preset', JSON.stringify({ jenis: 'bahan_ajar', materi: f.materi || f.tp_teks, semester, mapel }));
+    go('generator');
+  }
+  async function bukaDetail(d: Any) {
+    if (buka === d.id) { setBuka(''); setDetail(null); return; }
+    setBuka(d.id);
+    try { const j = await api('/api/perangkat/' + d.id); setDetail(j.data); } catch (e: any) { setErr(e.message); }
+  }
+  function cetak(d: Any) {
+    let content: Any = {};
+    try { content = JSON.parse((detail?.id === d.id ? detail.content_json : d.content_json) || '{}'); } catch { content = {}; }
+    const win = window.open('', '_blank');
+    if (!win) return;
+    const isi = Object.entries(content).map(([k, v]: any) =>
+      `<h2>${escHtml(FIELD_LABEL[k] || prettyKey(k))}</h2>` + (Array.isArray(v) ? `<ul>${v.map((a: any) => `<li>${escHtml(typeof a === 'string' ? a : JSON.stringify(a))}</li>`).join('')}</ul>` : `<p>${escHtml(String(v ?? ''))}</p>`)).join('');
+    win.document.write(`<html><head><title>${escHtml(d.judul)}</title><style>body{font-family:sans-serif;padding:40px;color:#222;line-height:1.6;font-size:15px}.header{border-bottom:3px solid #000;padding-bottom:12px;margin-bottom:20px;text-align:center}h1{font-size:18px;margin:0}h2{font-size:15px;margin:18px 0 6px}</style></head><body><div class="header"><h1>${escHtml(d.judul)}</h1><p>${escHtml(mapel)} • Kelas 1 • Semester ${semester === 1 ? '1 (Ganjil)' : '2 (Genap)'}${d.pertemuan ? ' • Pertemuan ' + d.pertemuan : ''}</p></div>${isi}<script>window.print();<\/script></body></html>`);
+    win.document.close();
+  }
+
+  return (
+    <section>
+      <header className="top"><div><span className="eyebrow">BAHAN AJAR</span><h1>Materi Pembelajaran</h1><p className="muted">Ringkasan materi per pertemuan untuk pegangan guru dan dibagikan ke siswa. Tersimpan di Bank Modul sebagai Bahan Ajar.</p></div></header>
+      {err && <div className="error">{err}</div>}
+      <Neo className="formCard">
+        <div className="pasangan">
+          <label>Mata pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}>{MAPEL_LIST.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+          <label>Semester<select value={semester} onChange={(e) => setSemester(+e.target.value)}><option value={1}>1 (Ganjil)</option><option value={2}>2 (Genap)</option></select></label>
+        </div>
+      </Neo>
+      <Neo className="formCard">
+        <h2>Buatkan materi dengan AI</h2>
+        <form onSubmit={buatAi}>
+          <label>Tujuan Pembelajaran<select value={f.tp_teks} onChange={(e) => setF({ ...f, tp_teks: e.target.value })}>
+            <option value="">— Pilih TP (atau isi materi di bawah) —</option>
+            {tps.map((t) => <option key={t.id} value={t.teks}>TP.1{semester}{t.nomor} — {t.teks}</option>)}
+          </select></label>
+          <label>Materi<input value={f.materi} onChange={(e) => setF({ ...f, materi: e.target.value })} placeholder="Contoh: suku kata diawali huruf b" /></label>
+          <button className="primary"><Sparkles size={17} /> Buatkan Bahan Ajar</button>
+          <p className="muted" style={{ marginTop: 10 }}>Membuka Generator dengan jenis Bahan Ajar terisi. Setelah generate dan disimpan, materinya muncul di daftar bawah ini dan di Bank Modul.</p>
+        </form>
+      </Neo>
+      <div className="adminList">
+        {rows.map((d) => {
+          let content: Any = {};
+          if (buka === d.id && detail) { try { content = JSON.parse(detail.content_json || '{}'); } catch { content = {}; } }
+          return <Neo key={d.id} className="adminRow">
+            <div className="adminInfo"><b>{d.judul}</b><span>{mapel} • Semester {semester}{d.pertemuan ? ` • Pertemuan ${d.pertemuan}` : ''}</span><small>{d.materi}</small>
+              {buka === d.id && <div style={{ marginTop: 10 }}>{Object.entries(content).map(([k, v]: any) => (
+                <div key={k} style={{ marginBottom: 10 }}><b style={{ fontSize: 13 }}>{FIELD_LABEL[k] || prettyKey(k)}</b>
+                  {Array.isArray(v) ? <ul style={{ margin: '4px 0 0 18px', fontSize: 14 }}>{v.map((a: any, i: number) => <li key={i}>{typeof a === 'string' ? a : JSON.stringify(a)}</li>)}</ul>
+                    : <p style={{ fontSize: 14, marginTop: 4 }}>{String(v ?? '')}</p>}
+                </div>))}</div>}
+            </div>
+            <div className="adminActions">
+              <button className="iconBtn" onClick={() => bukaDetail(d)}>{buka === d.id ? 'Tutup' : 'Baca'}</button>
+              <button className="iconBtn" onClick={() => cetak(d)}><Printer size={15} /> Cetak</button>
+            </div>
+          </Neo>;
+        })}
+        {!rows.length && <Neo><p className="muted">Belum ada materi {mapel} semester {semester}. Buatkan dengan AI di atas, atau buat Bahan Ajar dari menu Buat.</p></Neo>}
+      </div>
+    </section>
+  );
+}
+
 // ---------- App ----------
 function App() {
   const [authed, setAuthed] = useState(!!localStorage.getItem('pk1_token'));
@@ -2663,6 +2756,7 @@ function App() {
         {page === 'perpustakaan' && <Perpustakaan go={setPage} />}
         {page === 'program' && <ProgramPage />}
         {page === 'soal' && <BankSoalPage />}
+        {page === 'materi' && <MateriPage go={setPage} />}
         {page === 'wali' && <WaliKelas />}
         {page === 'siswa' && <SiswaPage />}
         {page === 'absen' && <AbsenPage />}
