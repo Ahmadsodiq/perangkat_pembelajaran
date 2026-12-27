@@ -454,6 +454,7 @@ Frontend (`main.tsx` + `styles.css` + `index.html`):
 - Tampilan lebih halus: animasi masuk, skeleton saat memuat,
   kartu terangkat saat hover, transisi 0,25 detik, tombol dan
   input dengan fokus yang jelas.
+- Menu **CP & TP** (Perpustakaan): baca CP Fase A per mapel dengan pencarian kata; TP per mapel dan semester ganjil/genap bisa ditambah, dihapus, dicetak, dan dari tiap TP ada tombol **Modul Ajar** / **LKPD** yang membuka Generator dengan materi terisi dari TP itu (tinggal pilih elemen CP-nya). TP yang sama dipakai untuk ketercapaian rapor.
 - Dokumen Saya: ada pencarian, klik untuk buka detail, edit
   judul/status, dan hapus dengan konfirmasi.
 - Editor draf AI bisa diedit per bagian dan tombol Simpan

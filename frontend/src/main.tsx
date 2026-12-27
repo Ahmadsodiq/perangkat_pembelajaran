@@ -4,7 +4,7 @@ import {
   Home, PlusCircle, FolderOpen, UserRound, BookOpen, LogOut, Sparkles,
   ChevronRight, ArrowLeft, Save, Trash2, Printer, Copy, Check, X,
   FileText, Search, Eye, Pencil, Clock, ShieldCheck, KeyRound, UserPlus, Heart,
-  Users, CheckCircle, Award, Menu, GraduationCap,
+  Users, CheckCircle, Award, Menu, GraduationCap, Library,
 } from 'lucide-react';
 import './styles.css';
 
@@ -133,6 +133,7 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
     ['dashboard', Home, 'Beranda'],
     ['generator', PlusCircle, 'Buat'],
     ['documents', FolderOpen, 'Dokumen'],
+    ['perpustakaan', Library, 'CP & TP'],
     ['wali', Heart, 'Wali Kelas'],
     ['siswa', Users, 'Data Siswa'],
     ['absen', CheckCircle, 'Absensi'],
@@ -241,7 +242,21 @@ function Generator({ onSaved }: { onSaved: () => void }) {
   const [toast, setToast] = useState('');
 
   useEffect(() => {
-    api('/api/mapel').then((j) => setMapel(j.data || [])).catch(() => {});
+    api('/api/mapel').then((j) => {
+      setMapel(j.data || []);
+      try {
+        const preset = JSON.parse(sessionStorage.getItem('pk1_preset') || 'null');
+        if (preset) {
+          sessionStorage.removeItem('pk1_preset');
+          if (preset.jenis) setJenis(preset.jenis);
+          if (preset.materi) setTopic(preset.materi);
+          if (preset.semester) setSemester(preset.semester);
+          const m = (j.data || []).find((x: Any) => String(x.nama || '').toLowerCase() === String(preset.mapel || '').toLowerCase());
+          if (m) setSelectedMapel(m.id);
+          setStep(2);
+        }
+      } catch { /* preset rusak, abaikan */ }
+    }).catch(() => {});
     api('/api/buku').then((j) => setBooks(j.data || [])).catch(() => {});
   }, []);
   useEffect(() => {
@@ -2101,6 +2116,123 @@ function JurnalPage() {
   );
 }
 
+
+// ---------- Perpustakaan CP & TP ----------
+// Rumah CP Fase A dan TP per mapel/semester. Dari TP, guru langsung
+// membuat Modul Ajar atau LKPD lewat Generator (materi terisi dari TP).
+function Perpustakaan({ go }: { go: (p: string) => void }) {
+  const [tab, setTab] = useState<'cp' | 'tp'>('cp');
+  const [mapelList, setMapelList] = useState<Any[]>([]);
+  const [mapelId, setMapelId] = useState('');
+  const [cps, setCps] = useState<Any[]>([]);
+  const [q, setQ] = useState('');
+  const [tpMapel, setTpMapel] = useState('Bahasa Indonesia');
+  const [tpSemester, setTpSemester] = useState(1);
+  const [tps, setTps] = useState<Any[]>([]);
+  const [teksBaru, setTeksBaru] = useState('');
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+
+  useEffect(() => {
+    api('/api/mapel').then((j) => {
+      setMapelList(j.data || []);
+      if ((j.data || []).length) setMapelId(j.data[0].id);
+    }).catch((e: any) => setErr(e.message));
+  }, []);
+  useEffect(() => {
+    if (mapelId) api('/api/cp?mapel_id=' + encodeURIComponent(mapelId)).then((j) => setCps(j.data || [])).catch((e: any) => setErr(e.message));
+  }, [mapelId]);
+  function loadTp() {
+    api(`/api/rapor/tp?mapel=${encodeURIComponent(tpMapel)}&tingkat=1&semester=${tpSemester}`)
+      .then((j) => setTps(j.data || []))
+      .catch((e: any) => { if (e.message === 'TP_BELUM_SIAP') setErr('Tabel TP belum dibuat. Jalankan SQL migrasi 0016 di D1 Console dulu.'); else setErr(e.message); });
+  }
+  useEffect(loadTp, [tpMapel, tpSemester]);
+
+  async function tambahTp(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    const teks = teksBaru.trim();
+    if (!teks) return;
+    if (teks.length > 100) { setErr('TP maksimal 100 karakter (format impor e-Rapor).'); return; }
+    try {
+      await api('/api/rapor/tp', { method: 'POST', body: JSON.stringify({ mapel: tpMapel, tingkat: 1, fase: 'A', semester: tpSemester, teks }) });
+      setTeksBaru(''); loadTp(); say('TP ditambahkan.');
+    } catch (e: any) { setErr(e.message); }
+  }
+  async function hapusTp(t: Any) {
+    if (!confirm(`Hapus TP ini? Ketercapaian siswa untuk TP ini ikut terhapus dan nomor TP bergeser.`)) return;
+    try { await api(`/api/rapor/tp/${t.id}`, { method: 'DELETE' }); loadTp(); say('TP dihapus.'); } catch (e: any) { setErr(e.message); }
+  }
+  function buatDariTp(t: Any, jenis: string) {
+    sessionStorage.setItem('pk1_preset', JSON.stringify({ jenis, materi: t.teks, semester: tpSemester, mapel: tpMapel }));
+    go('generator');
+  }
+  function cetakTp() {
+    const tbody = tps.map((t: Any, i: number) => `<tr><td>${i + 1}</td><td>TP.1${tpSemester}${t.nomor}</td><td>${escHtml(t.teks)}</td></tr>`).join('');
+    cetakLaporanJendela(`Tujuan Pembelajaran ${tpMapel}`, `Kelas 1 Fase A • Semester ${tpSemester === 1 ? '1 (Ganjil)' : '2 (Genap)'}`, '<tr><th>No</th><th>Kode</th><th>Tujuan Pembelajaran</th></tr>', tbody || '<tr><td colspan="3">Belum ada TP.</td></tr>', {});
+  }
+
+  const cpTampil = cps.filter((x) => !q || (String(x.elemen || '') + ' ' + String(x.cp || '')).toLowerCase().includes(q.toLowerCase()));
+  return (
+    <section>
+      <Toast msg={toast} />
+      <header className="top"><div><span className="eyebrow">PERPUSTAKAAN</span><h1>CP &amp; TP</h1><p className="muted">Capaian Pembelajaran Fase A dan Tujuan Pembelajaran per mapel, semester ganjil dan genap. Dari TP, langsung buat Modul Ajar atau LKPD.</p></div></header>
+      {err && <div className="error">{err}</div>}
+      <div className="waliTabs">
+        <button className={tab === 'cp' ? 'active' : ''} onClick={() => setTab('cp')}>Capaian Pembelajaran</button>
+        <button className={tab === 'tp' ? 'active' : ''} onClick={() => setTab('tp')}>Tujuan Pembelajaran</button>
+      </div>
+
+      {tab === 'cp' && <>
+        <Neo className="formCard">
+          <div className="pasangan">
+            <label>Mata pelajaran<select value={mapelId} onChange={(e) => setMapelId(e.target.value)}>{mapelList.map((m) => <option key={m.id} value={m.id}>{m.nama}</option>)}</select></label>
+            <label>Cari kata<input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Contoh: bilangan, membaca…" /></label>
+          </div>
+          <p className="muted" style={{ marginTop: 8 }}>{cpTampil.length} elemen CP Fase A. CP berlaku untuk kelas 1–2; pembagian ganjil/genapnya ada di TP.</p>
+        </Neo>
+        <div className="adminList">
+          {cpTampil.map((x) => (
+            <Neo key={x.id} className="adminRow">
+              <div className="adminInfo"><b>{x.elemen}</b><small style={{ whiteSpace: 'normal' }}>{x.cp}</small>{x.sumber && <small>Sumber: {x.sumber}</small>}</div>
+            </Neo>
+          ))}
+          {!cpTampil.length && <Neo><p className="muted">Tidak ada CP yang cocok.</p></Neo>}
+        </div>
+      </>}
+
+      {tab === 'tp' && <>
+        <Neo className="formCard">
+          <div className="pasangan">
+            <label>Mata pelajaran<select value={tpMapel} onChange={(e) => setTpMapel(e.target.value)}>{MAPEL_LIST.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+            <label>Semester<select value={tpSemester} onChange={(e) => setTpSemester(+e.target.value)}><option value={1}>1 (Ganjil, Jul–Des)</option><option value={2}>2 (Genap, Jan–Jun)</option></select></label>
+          </div>
+          <form onSubmit={tambahTp} style={{ marginTop: 12 }}>
+            <label>Tambah TP baru ({teksBaru.length}/100)<input value={teksBaru} onChange={(e) => setTeksBaru(e.target.value)} placeholder="Tujuan pembelajaran, maksimal 100 karakter" /></label>
+            <button className="primary compact" style={{ marginTop: 10 }}><PlusCircle size={17} /> Tambah TP</button>
+          </form>
+          <p className="muted" style={{ marginTop: 10 }}>TP yang sama dipakai untuk ketercapaian di menu Rapor → Ekspor Nilai Rapor. Impor TP dari Excel ada di Rapor → Input TP.</p>
+        </Neo>
+        <div className="adminList">
+          {tps.map((t) => (
+            <Neo key={t.id} className="adminRow">
+              <div className="adminInfo"><b><span className="pill">TP.1{tpSemester}{t.nomor}</span></b><small style={{ whiteSpace: 'normal' }}>{t.teks}</small></div>
+              <div className="adminActions">
+                <button className="iconBtn" onClick={() => buatDariTp(t, 'modul_ajar')}>Modul Ajar</button>
+                <button className="iconBtn" onClick={() => buatDariTp(t, 'lkpd')}>LKPD</button>
+                <button className="dangerBtn" onClick={() => hapusTp(t)}><Trash2 size={16} /> Hapus</button>
+              </div>
+            </Neo>
+          ))}
+          {!tps.length && <Neo><p className="muted">Belum ada TP {tpMapel} semester {tpSemester}. Tambahkan di atas, atau impor dari Excel di Rapor → Input TP.</p></Neo>}
+        </div>
+        {tps.length > 0 && <button className="primary compact" style={{ marginTop: 14 }} onClick={cetakTp}><Printer size={17} /> Cetak Daftar TP</button>}
+      </>}
+    </section>
+  );
+}
+
 // ---------- App ----------
 function App() {
   const [authed, setAuthed] = useState(!!localStorage.getItem('pk1_token'));
@@ -2124,6 +2256,7 @@ function App() {
         {page === 'dashboard' && <Dashboard go={setPage} openDoc={(d) => { setOpenDoc(d); setPage('documents'); }} />}
         {page === 'generator' && <Generator key={genKey} onSaved={() => setGenKey((k) => k + 1)} />}
         {page === 'documents' && <Documents openDoc={openDoc} setPage={setPage} />}
+        {page === 'perpustakaan' && <Perpustakaan go={setPage} />}
         {page === 'wali' && <WaliKelas />}
         {page === 'siswa' && <SiswaPage />}
         {page === 'absen' && <AbsenPage />}
