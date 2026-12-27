@@ -2195,7 +2195,7 @@ function Perpustakaan({ go }: { go: (p: string) => void }) {
   }, [mapelId]);
   function loadTp() {
     api(`/api/rapor/tp?mapel=${encodeURIComponent(tpMapel)}&tingkat=1&semester=${tpSemester}`)
-      .then((j) => setTps(j.data || []))
+      .then((j) => setTps(j.tp || j.data || []))
       .catch((e: any) => { if (e.message === 'TP_BELUM_SIAP') setErr('Tabel TP belum dibuat. Jalankan SQL migrasi 0016 di D1 Console dulu.'); else setErr(e.message); });
   }
   useEffect(loadTp, [tpMapel, tpSemester]);
@@ -2360,7 +2360,7 @@ function ProgramPage() {
       .then((j) => { setRows(j.data || []); setReady(true); })
       .catch((e: any) => { if (e.message === 'PROGRAM_BELUM_SIAP') setReady(false); else setErr(e.message); });
     api(`/api/rapor/tp?mapel=${encodeURIComponent(mapel)}&tingkat=1&semester=${semester}`)
-      .then((j) => setTps(j.data || [])).catch(() => setTps([]));
+      .then((j) => setTps(j.tp || j.data || [])).catch(() => setTps([]));
   }
   useEffect(load, [mapel, tahun, semester]);
 
@@ -2583,7 +2583,7 @@ function BankSoalPage() {
       .then((j) => { setRows(j.data || []); setReady(true); })
       .catch((e: any) => { if (e.message === 'SOAL_BELUM_SIAP') setReady(false); else setErr(e.message); });
     api(`/api/rapor/tp?mapel=${encodeURIComponent(mapel)}&tingkat=1&semester=${semester}`)
-      .then((j) => setTps(j.data || [])).catch(() => setTps([]));
+      .then((j) => setTps(j.tp || j.data || [])).catch(() => setTps([]));
   }
   useEffect(load, [mapel, semester]);
 
@@ -2718,7 +2718,7 @@ function MateriPage({ go }: { go: (p: string) => void }) {
       setRows(list);
     }).catch((e: any) => setErr(e.message));
     api(`/api/rapor/tp?mapel=${encodeURIComponent(mapel)}&tingkat=1&semester=${semester}`)
-      .then((j) => setTps(j.data || [])).catch(() => setTps([]));
+      .then((j) => setTps(j.tp || j.data || [])).catch(() => setTps([]));
   }
   useEffect(load, [mapel, semester]);
 
