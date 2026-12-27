@@ -307,6 +307,17 @@ function Generator({ onSaved }: { onSaved: () => void }) {
   function setField(k: string, v: any) {
     setResult({ ...result, data: { ...result.data, [k]: v } });
   }
+  function cetakHasil() {
+    const data = result?.data || {};
+    const win = window.open('', '_blank');
+    if (!win) return;
+    const isi = Object.entries(data).filter(([k]) => k !== 'judul').map(([k, v]: any) =>
+      `<h2>${escHtml(FIELD_LABEL[k] || prettyKey(k))}</h2>` + (Array.isArray(v)
+        ? `<ol>${v.map((a: any) => `<li>${escHtml(typeof a === 'string' ? a : JSON.stringify(a))}</li>`).join('')}</ol>`
+        : `<p>${escHtml(String(v ?? ''))}</p>`)).join('');
+    win.document.write(`<html><head><title>${escHtml(data.judul || JENIS_LABEL[jenis] || 'Perangkat Pembelajaran')}</title><style>@page{size:A4;margin:18mm 16mm}body{font-family:'Times New Roman',Times,serif;color:#000;line-height:1.55;font-size:12pt;margin:0;text-align:justify}h1{font-size:14pt;text-transform:uppercase;text-align:center;margin:0 0 4px}.sub{text-align:center;margin:0 0 14px;border-bottom:3px double #000;padding-bottom:8px}h2{font-size:12pt;margin:14px 0 4px;text-align:left}p{margin:4px 0}ol{margin:4px 0 4px 20px;padding:0}</style></head><body><h1>${escHtml(JENIS_LABEL[jenis] || 'Perangkat Pembelajaran')}</h1><p class="sub">${escHtml(data.judul || topic || '')}</p>${isi}<script>window.print();<\/script></body></html>`);
+    win.document.close();
+  }
   function copyText() {
     const text = Object.entries(result?.data || {}).map(([k, v]) => `${FIELD_LABEL[k] || prettyKey(k)}:\n${Array.isArray(v) ? v.join('\n- ') : String(v)}`).join('\n\n');
     navigator.clipboard?.writeText(text).then(() => { setToast('Disalin ke clipboard.'); setTimeout(() => setToast(''), 2000); }).catch(() => {});
@@ -359,7 +370,7 @@ function Generator({ onSaved }: { onSaved: () => void }) {
         <div className="editorTop"><div><span className="eyebrow">DRAF AI — BISA DIEDIT</span><h2>{result?.data?.judul || 'Perangkat berhasil dibuat'}</h2></div>
           <div className="editorActions">
             <button className="iconBtn" onClick={copyText} title="Salin"><Copy size={17} /> Salin</button>
-            <button className="iconBtn" onClick={() => window.print()} title="Cetak"><Printer size={17} /> Cetak</button>
+            <button className="iconBtn" onClick={cetakHasil} title="Cetak"><Printer size={17} /> Cetak</button>
             <button className="primary compact" onClick={saveDraft} disabled={saving}><Save size={17} /> {saving ? 'Menyimpan…' : 'Simpan Perubahan'}</button>
           </div>
         </div>
