@@ -72,6 +72,7 @@ textarea{resize:vertical;line-height:1.6}
 .side{position:fixed;top:14px;bottom:14px;left:14px;width:224px;background:linear-gradient(180deg,#102636,#0a1a26);color:#fff;padding:26px 16px;border-radius:20px;display:flex;flex-direction:column;z-index:20;transition:transform .3s ease;box-shadow:0 18px 40px rgba(10,26,38,.28)}
 .side nav{overflow-y:auto;flex:1;min-height:0;scrollbar-width:thin}
 .menuFab{display:none}
+.bottomNav{display:none}
 .backdrop{display:none}
 .sideClose{display:none}
 .logo{display:flex;gap:12px;align-items:center;margin-bottom:36px;padding:0 6px}
@@ -241,10 +242,14 @@ textarea{resize:vertical;line-height:1.6}
   /* Sidebar jadi drawer di HP: tersembunyi di kiri, geser masuk saat dibuka. */
   .side{width:min(280px,85vw);transform:translateX(-110%);box-shadow:0 0 60px rgba(0,0,0,.35)}
   .side.open{transform:translateX(0)}
-  .menuFab{display:grid;place-items:center;position:fixed;z-index:30;top:14px;left:14px;width:46px;height:46px;border:0;border-radius:14px;background:#fff;color:var(--purple);box-shadow:0 8px 22px #9ca0ad66;cursor:pointer}
+  .menuFab{display:none}
+  .bottomNav{display:grid;grid-template-columns:repeat(5,1fr);position:fixed;left:0;right:0;bottom:0;z-index:30;background:#fff;border-top:1px solid #dbe4e0;padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+  .bottomNav button{display:flex;flex-direction:column;align-items:center;gap:2px;border:0;background:none;padding:6px 0;min-height:52px;font:inherit;font-size:10.5px;color:var(--muted);cursor:pointer;border-radius:10px}
+  .bottomNav button.active{color:var(--purple);font-weight:600}
+  .content{padding-bottom:96px}
   .backdrop{display:block;position:fixed;inset:0;z-index:15;background:rgba(20,16,40,.45)}
   .sideClose{display:grid;place-items:center;position:absolute;top:22px;right:14px;width:36px;height:36px;border:0;border-radius:12px;background:#ffffff14;color:#fff;cursor:pointer}
-  .content{margin-left:0;padding:74px 20px 30px}
+  .content{margin-left:0;padding:24px 20px 96px}
   .top h1{font-size:22px}.hero{min-height:0}.hero h2{font-size:23px}.heroShape{display:none}
   .stats{grid-template-columns:repeat(2,1fr)}.stats .neo:last-child{grid-column:span 2}.grid2{grid-template-columns:1fr}.docs{grid-template-columns:repeat(2,1fr)}
   /* Form di HP: jarak antar isian dirapatkan (margin label + gap grid
@@ -253,7 +258,7 @@ textarea{resize:vertical;line-height:1.6}
   .login label,.formCard label,.profileCard label{margin:9px 0}
 }
 @media(max-width:580px){
-  .content{padding:68px 15px 30px}.neo{border-radius:16px;padding:16px;box-shadow:0 8px 22px rgba(28,55,45,.09)}
+  .content{padding:20px 15px 96px}.neo{border-radius:16px;padding:16px;box-shadow:0 8px 22px rgba(28,55,45,.09)}
   .top{align-items:flex-start}.top h1{font-size:23px}.top p{font-size:13px}
   .hero{padding:24px}.hero h2{font-size:24px}.hero p{font-size:14px;line-height:1.5}
   .stats{gap:14px}.stats .neo{padding:16px;display:block}.statIcon{width:42px;height:42px;margin-bottom:12px}
@@ -275,6 +280,6 @@ textarea{resize:vertical;line-height:1.6}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto!important;transition:none!important;animation:none!important}}
 @media print{
-  .side,.menuFab,.backdrop,.editorActions,.back,.steps,.toast{display:none!important}
+  .side,.menuFab,.bottomNav,.backdrop,.editorActions,.back,.steps,.toast{display:none!important}
   .content{margin:0;padding:0}.neo{box-shadow:none}
 }

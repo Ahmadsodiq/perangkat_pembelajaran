@@ -147,10 +147,8 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
     ['profile', UserRound, 'Profil'],
     ...(me.role === 'admin' ? [['admin', ShieldCheck, 'Admin'] as [string, any, string][]] : []),
   ];
-  // Menu hanya lewat sidebar. Bottom nav dihapus karena menunya sudah
-  // 10 item dan tidak muat di layar HP (terpotong, harus digeser).
-  // Di HP sidebar jadi drawer: dibuka lewat tombol hamburger, ditutup
-  // lewat tombol X, latar gelap, atau setelah memilih menu.
+  // Desktop: sidebar. HP: bottom nav 5 menu utama (desain Figma
+  // 2026-12-27) + Lainnya membuka sidebar drawer berisi semua menu.
   const [open, setOpen] = useState(false);
   return <>
     <button className="menuFab" onClick={() => setOpen(true)} aria-label="Buka menu"><Menu size={22} /></button>
@@ -162,6 +160,12 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
       <div className="sideUser"><span className="sideAvatar">{(me.nama || 'G').slice(0, 1)}</span><span>{me.nama || 'Guru'}</span></div>
       <button className="logout" onClick={logout}><LogOut size={19} />Keluar</button>
     </aside>
+    <nav className="bottomNav">
+      {[['dashboard', Home, 'Beranda'], ['perpustakaan', Library, 'CP & TP'], ['generator', PlusCircle, 'Buat'], ['soal', Award, 'Bank Soal']].map(([p, I, l]: any) => (
+        <button key={p} className={page === p ? 'active' : ''} onClick={() => { setPage(p); setOpen(false); }}><I size={21} /><span>{l}</span></button>
+      ))}
+      <button className={open ? 'active' : ''} onClick={() => setOpen(true)}><Menu size={21} /><span>Lainnya</span></button>
+    </nav>
   </>;
 }
 
