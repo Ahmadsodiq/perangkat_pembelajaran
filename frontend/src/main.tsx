@@ -134,6 +134,7 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
     ['generator', PlusCircle, 'Buat'],
     ['documents', FolderOpen, 'Bank Modul'],
     ['perpustakaan', Library, 'CP & TP'],
+    ['program', FileText, 'Program'],
     ['wali', Heart, 'Wali Kelas'],
     ['siswa', Users, 'Data Siswa'],
     ['absen', CheckCircle, 'Absensi'],
@@ -2265,6 +2266,152 @@ function Perpustakaan({ go }: { go: (p: string) => void }) {
   );
 }
 
+
+// ---------- Program: ATP, Promes, Prota ----------
+// Satu daftar rencana per mapel/semester. ATP menampilkan urutannya,
+// Promes mengelompokkan per bulan, Prota merangkum ganjil + genap.
+function ProgramPage() {
+  const tahunIni = (() => { const d = new Date(); const y = d.getMonth() >= 6 ? d.getFullYear() : d.getFullYear() - 1; return `${y}/${y + 1}`; })();
+  const [tab, setTab] = useState<'atp' | 'promes' | 'prota'>('atp');
+  const [mapel, setMapel] = useState('Bahasa Indonesia');
+  const [semester, setSemester] = useState(1);
+  const [tahun, setTahun] = useState(tahunIni);
+  const [rows, setRows] = useState<Any[]>([]);
+  const [tps, setTps] = useState<Any[]>([]);
+  const [err, setErr] = useState('');
+  const [toast, setToast] = useState('');
+  const [ready, setReady] = useState(true);
+  const [f, setF] = useState({ tp_teks: '', materi: '', alokasi_jp: '2', bulan: 'Juli', pertemuan: '', keterangan: '' });
+  const BULAN_GANJIL = ['Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'];
+  const BULAN_GENAP = ['Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni'];
+  function say(m: string) { setToast(m); setTimeout(() => setToast(''), 3000); }
+
+  function load() {
+    api(`/api/program?mapel=${encodeURIComponent(mapel)}&tahun_ajaran=${encodeURIComponent(tahun)}`)
+      .then((j) => { setRows(j.data || []); setReady(true); })
+      .catch((e: any) => { if (e.message === 'PROGRAM_BELUM_SIAP') setReady(false); else setErr(e.message); });
+    api(`/api/rapor/tp?mapel=${encodeURIComponent(mapel)}&tingkat=1&semester=${semester}`)
+      .then((j) => setTps(j.data || [])).catch(() => setTps([]));
+  }
+  useEffect(load, [mapel, tahun, semester]);
+
+  const semRows = rows.filter((r) => r.semester === semester);
+  const totalJp = (list: Any[]) => list.reduce((a, r) => a + Number(r.alokasi_jp || 0), 0);
+
+  async function tambah(e: React.FormEvent) {
+    e.preventDefault(); setErr('');
+    try {
+      await api('/api/program', { method: 'POST', body: JSON.stringify({ mapel, semester, tahun_ajaran: tahun, ...f, alokasi_jp: Number(f.alokasi_jp), pertemuan: f.pertemuan ? Number(f.pertemuan) : null }) });
+      setF({ ...f, materi: '', keterangan: '' }); load(); say('Baris program ditambahkan.');
+    } catch (e: any) { setErr(e.message === 'PROGRAM_BELUM_SIAP' ? 'Tabel program belum dibuat. Jalankan SQL migrasi 0021 di D1 Console dulu.' : e.message); }
+  }
+  async function hapus(r: Any) {
+    if (!confirm(`Hapus baris "${r.materi}"?`)) return;
+    try { await api(`/api/program/${r.id}`, { method: 'DELETE' }); load(); } catch (e: any) { setErr(e.message); }
+  }
+  async function geser(r: Any, arah: string) {
+    try { await api(`/api/program/${r.id}/geser`, { method: 'POST', body: JSON.stringify({ arah }) }); load(); } catch (e: any) { setErr(e.message); }
+  }
+  function cetak() {
+    const judul = tab === 'atp' ? `Alur Tujuan Pembelajaran (ATP) ${mapel}` : tab === 'promes' ? `Program Semester (Promes) ${mapel}` : `Program Tahunan (Prota) ${mapel}`;
+    const sub = tab === 'prota' ? `Kelas 1 Fase A • Tahun Ajaran ${tahun}` : `Kelas 1 Fase A • Semester ${semester === 1 ? '1 (Ganjil)' : '2 (Genap)'} • Tahun Ajaran ${tahun}`;
+    let thead = '<tr><th>No</th><th>Tujuan Pembelajaran</th><th>Materi</th><th>Alokasi</th><th>Bulan</th><th>Pert.</th></tr>';
+    let list = semRows;
+    if (tab === 'prota') { thead = '<tr><th>No</th><th>Sem.</th><th>Tujuan Pembelajaran</th><th>Materi</th><th>Alokasi</th><th>Bulan</th></tr>'; list = rows; }
+    const tbody = list.map((r: Any, i: number) => tab === 'prota'
+      ? `<tr><td>${i + 1}</td><td>${r.semester}</td><td>${escHtml(r.tp_teks || '-')}</td><td>${escHtml(r.materi)}</td><td style="text-align:center">${r.alokasi_jp} JP</td><td>${escHtml(r.bulan || '-')}</td></tr>`
+      : `<tr><td>${i + 1}</td><td>${escHtml(r.tp_teks || '-')}</td><td>${escHtml(r.materi)}</td><td style="text-align:center">${r.alokasi_jp} JP</td><td>${escHtml(r.bulan || '-')}</td><td style="text-align:center">${r.pertemuan || '-'}</td></tr>`).join('');
+    cetakLaporanJendela(judul, sub + ` • Total ${totalJp(list)} JP`, thead, tbody || '<tr><td colspan="6">Belum ada baris program.</td></tr>', {});
+  }
+
+  const bulanList = semester === 1 ? BULAN_GANJIL : BULAN_GENAP;
+  return (
+    <section>
+      <Toast msg={toast} />
+      <header className="top"><div><span className="eyebrow">PROGRAM PEMBELAJARAN</span><h1>ATP, Promes &amp; Prota</h1><p className="muted">Satu daftar rencana per mapel menghubungkan TP ke materi, alokasi JP, bulan, dan pertemuan — tampil sebagai ATP, Promes, dan Prota.</p></div>
+        <button className="primary compact" onClick={cetak}><Printer size={17} /> Cetak {tab.toUpperCase()}</button>
+      </header>
+      {err && <div className="error">{err}</div>}
+      {!ready && <Neo><p className="muted">Fitur program belum siap: jalankan SQL migrasi <b>0021_program.sql</b> sekali di D1 Console, lalu buka lagi halaman ini.</p></Neo>}
+      <Neo className="formCard">
+        <div className="pasangan">
+          <label>Mata pelajaran<select value={mapel} onChange={(e) => setMapel(e.target.value)}>{MAPEL_LIST.map((m) => <option key={m} value={m}>{m}</option>)}</select></label>
+          <label>Tahun ajaran<input value={tahun} onChange={(e) => setTahun(e.target.value)} placeholder="2026/2027" /></label>
+        </div>
+        <div className="pasangan">
+          <label>Semester<select value={semester} onChange={(e) => { const v = +e.target.value; setSemester(v); setF({ ...f, bulan: v === 1 ? 'Juli' : 'Januari' }); }}><option value={1}>1 (Ganjil)</option><option value={2}>2 (Genap)</option></select></label>
+          <label>Total alokasi semester ini<input value={`${totalJp(semRows)} JP dari ${semRows.length} baris`} readOnly /></label>
+        </div>
+      </Neo>
+      <div className="waliTabs">
+        <button className={tab === 'atp' ? 'active' : ''} onClick={() => setTab('atp')}>ATP</button>
+        <button className={tab === 'promes' ? 'active' : ''} onClick={() => setTab('promes')}>Promes</button>
+        <button className={tab === 'prota' ? 'active' : ''} onClick={() => setTab('prota')}>Prota</button>
+      </div>
+
+      {tab !== 'prota' && <Neo className="formCard">
+        <h2>Tambah baris program</h2>
+        <form onSubmit={tambah}>
+          <label>Tujuan Pembelajaran<select value={f.tp_teks} onChange={(e) => setF({ ...f, tp_teks: e.target.value })}>
+            <option value="">— Tanpa TP / ketik materi saja —</option>
+            {tps.map((t) => <option key={t.id} value={t.teks}>TP.1{semester}{t.nomor} — {t.teks}</option>)}
+          </select></label>
+          {!tps.length && <p className="muted">Belum ada TP {mapel} semester {semester}. Isi dulu di menu CP &amp; TP.</p>}
+          <label>Materi<input required value={f.materi} onChange={(e) => setF({ ...f, materi: e.target.value })} placeholder="Contoh: Huruf b dan suku kata ba, bi, bu" /></label>
+          <div className="pasangan">
+            <label>Alokasi (JP)<input required type="number" min={1} max={40} value={f.alokasi_jp} onChange={(e) => setF({ ...f, alokasi_jp: e.target.value })} /></label>
+            <label>Pertemuan ke-<input type="number" min={1} max={60} value={f.pertemuan} onChange={(e) => setF({ ...f, pertemuan: e.target.value })} /></label>
+          </div>
+          <div className="pasangan">
+            <label>Bulan<select value={f.bulan} onChange={(e) => setF({ ...f, bulan: e.target.value })}>{bulanList.map((b) => <option key={b} value={b}>{b}</option>)}</select></label>
+            <label>Keterangan<input value={f.keterangan} onChange={(e) => setF({ ...f, keterangan: e.target.value })} placeholder="Opsional" /></label>
+          </div>
+          <button className="primary">Tambah ke Program</button>
+        </form>
+      </Neo>}
+
+      {tab === 'atp' && <div className="adminList">
+        {semRows.map((r, i) => (
+          <Neo key={r.id} className="adminRow">
+            <div className="adminInfo"><b>{i + 1}. {r.materi}</b><span>{r.alokasi_jp} JP • {r.bulan || '-'}{r.pertemuan ? ` • Pertemuan ${r.pertemuan}` : ''}</span>{r.tp_teks && <small style={{ whiteSpace: 'normal' }}>TP: {r.tp_teks}</small>}{r.keterangan && <small>{r.keterangan}</small>}</div>
+            <div className="adminActions">
+              <button className="iconBtn" onClick={() => geser(r, 'naik')} disabled={i === 0}>↑</button>
+              <button className="iconBtn" onClick={() => geser(r, 'turun')} disabled={i === semRows.length - 1}>↓</button>
+              <button className="dangerBtn" onClick={() => hapus(r)}><Trash2 size={16} /> Hapus</button>
+            </div>
+          </Neo>
+        ))}
+        {!semRows.length && ready && <Neo><p className="muted">Belum ada baris program {mapel} semester {semester}. Tambahkan di atas mulai dari TP pertama.</p></Neo>}
+      </div>}
+
+      {tab === 'promes' && <div className="adminList">
+        {bulanList.map((b) => {
+          const list = semRows.filter((r) => r.bulan === b);
+          return <Neo key={b} className="adminRow">
+            <div className="adminInfo"><b>{b}</b><span>{list.length} materi • {totalJp(list)} JP</span>
+              {list.map((r) => <small key={r.id} style={{ whiteSpace: 'normal' }}>• {r.materi} ({r.alokasi_jp} JP{r.pertemuan ? `, pert. ${r.pertemuan}` : ''})</small>)}
+              {!list.length && <small>Belum ada materi bulan ini.</small>}
+            </div>
+          </Neo>;
+        })}
+      </div>}
+
+      {tab === 'prota' && <div className="adminList">
+        {[1, 2].map((sem) => {
+          const list = rows.filter((r) => r.semester === sem);
+          return <Neo key={sem} className="adminRow">
+            <div className="adminInfo"><b>Semester {sem} ({sem === 1 ? 'Ganjil' : 'Genap'})</b><span>{list.length} materi • Total {totalJp(list)} JP</span>
+              {list.map((r, i) => <small key={r.id} style={{ whiteSpace: 'normal' }}>{i + 1}. {r.materi} — {r.alokasi_jp} JP • {r.bulan || '-'}</small>)}
+              {!list.length && <small>Belum ada baris program semester ini.</small>}
+            </div>
+          </Neo>;
+        })}
+        <Neo><p className="muted">Total satu tahun ajaran {tahun}: <b>{totalJp(rows)} JP</b> dari {rows.length} materi {mapel}.</p></Neo>
+      </div>}
+    </section>
+  );
+}
+
 // ---------- App ----------
 function App() {
   const [authed, setAuthed] = useState(!!localStorage.getItem('pk1_token'));
@@ -2289,6 +2436,7 @@ function App() {
         {page === 'generator' && <Generator key={genKey} onSaved={() => setGenKey((k) => k + 1)} />}
         {page === 'documents' && <Documents openDoc={openDoc} setPage={setPage} />}
         {page === 'perpustakaan' && <Perpustakaan go={setPage} />}
+        {page === 'program' && <ProgramPage />}
         {page === 'wali' && <WaliKelas />}
         {page === 'siswa' && <SiswaPage />}
         {page === 'absen' && <AbsenPage />}

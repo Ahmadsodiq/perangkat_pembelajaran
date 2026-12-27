@@ -308,6 +308,7 @@ app.use('/api/absen*', auth);
 app.use('/api/nilai*', auth);
 app.use('/api/rapor*', auth);
 app.use('/api/jurnal*', auth);
+app.use('/api/program*', auth);
 
 // ---------- Profil ----------
 // Kolom data guru (nip, mapel, jabatan, status, telepon) ditambah di
@@ -412,7 +413,7 @@ app.get('/api/cadangan', async (c) => {
   const tabel = [
     'siswa', 'absensi', 'nilai', 'jurnal', 'wali_kelas', 'catatan_wali',
     'kunjungan_rumah', 'hari_libur', 'kkm_mapel', 'tp', 'tp_ketercapaian',
-    'catatan_rapor', 'perangkat',
+    'catatan_rapor', 'perangkat', 'program_pembelajaran',
   ];
   const data: Record<string, any[]> = {};
   for (const t of tabel) {
@@ -1880,6 +1881,87 @@ app.delete('/api/perangkat/:id', async (c) => {
     .run();
   if (!r.meta || r.meta.changes === 0) return err(c, 404, 'NOT_FOUND');
   await audit(c.env.DB, c.get('userId'), 'hapus_perangkat', 'perangkat', id);
+  return c.json({ success: true });
+});
+
+// ---------- Program: ATP, Promes, Prota (migrasi 0021) ----------
+// Satu tabel baris rencana per mapel/semester: TP, materi, alokasi JP,
+// bulan, pertemuan. ATP = urutan barisnya, Promes = kelompok bulan,
+// Prota = ringkasan ganjil + genap.
+function programMissing(e: any) { return String(e?.message || e).includes('no such table'); }
+
+app.get('/api/program', async (c) => {
+  const mapel = c.req.query('mapel') || '';
+  const tahun = c.req.query('tahun_ajaran') || '';
+  if (!mapel || !TAHUN_RE.test(tahun)) return err(c, 400, 'VALIDATION_ERROR');
+  try {
+    const r = await c.env.DB.prepare(
+      'SELECT * FROM program_pembelajaran WHERE user_id=? AND mapel=? AND tahun_ajaran=? ORDER BY semester ASC, urutan ASC, created_at ASC',
+    ).bind(c.get('userId'), mapel, tahun).all();
+    return c.json({ data: r.results || [] });
+  } catch (e) {
+    if (programMissing(e)) return err(c, 503, 'PROGRAM_BELUM_SIAP');
+    throw e;
+  }
+});
+
+app.post('/api/program', async (c) => {
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const mapel = String(b.mapel || '').trim().slice(0, 80);
+  const semester = Number(b.semester) === 2 ? 2 : 1;
+  const tahun = String(b.tahun_ajaran || '').trim();
+  const materi = String(b.materi || '').trim().slice(0, 200);
+  const tpTeks = String(b.tp_teks || '').trim().slice(0, 300) || null;
+  const jp = Number(b.alokasi_jp);
+  const bulan = String(b.bulan || '').trim().slice(0, 20) || null;
+  const pertemuan = Number(b.pertemuan);
+  const keterangan = String(b.keterangan || '').trim().slice(0, 300) || null;
+  if (!mapel || !TAHUN_RE.test(tahun) || !materi || !Number.isInteger(jp) || jp < 1 || jp > 40) return err(c, 400, 'VALIDATION_ERROR');
+  const id = crypto.randomUUID();
+  try {
+    const last: any = await c.env.DB.prepare(
+      'SELECT MAX(urutan) m FROM program_pembelajaran WHERE user_id=? AND mapel=? AND semester=? AND tahun_ajaran=?',
+    ).bind(c.get('userId'), mapel, semester, tahun).first();
+    await c.env.DB.prepare(
+      'INSERT INTO program_pembelajaran(id,user_id,mapel,semester,tahun_ajaran,tp_teks,materi,alokasi_jp,bulan,pertemuan,keterangan,urutan) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)',
+    ).bind(id, c.get('userId'), mapel, semester, tahun, tpTeks, materi, jp, bulan,
+      Number.isInteger(pertemuan) && pertemuan >= 1 && pertemuan <= 60 ? pertemuan : null,
+      keterangan, Number(last?.m || 0) + 1).run();
+  } catch (e) {
+    if (programMissing(e)) return err(c, 503, 'PROGRAM_BELUM_SIAP');
+    throw e;
+  }
+  await audit(c.env.DB, c.get('userId'), 'program_tambah', 'program_pembelajaran', id);
+  return c.json({ success: true, id }, 201);
+});
+
+app.delete('/api/program/:id', async (c) => {
+  const id = c.req.param('id');
+  const row: any = await c.env.DB.prepare('SELECT user_id FROM program_pembelajaran WHERE id=?').bind(id).first().catch(() => null);
+  if (!row) return err(c, 404, 'NOT_FOUND');
+  if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  await c.env.DB.prepare('DELETE FROM program_pembelajaran WHERE id=?').bind(id).run();
+  return c.json({ success: true });
+});
+
+// Geser urutan baris ATP naik/turun satu langkah.
+app.post('/api/program/:id/geser', async (c) => {
+  const id = c.req.param('id');
+  let b: any;
+  try { b = await c.req.json(); } catch { return err(c, 400, 'VALIDATION_ERROR'); }
+  const arah = b.arah === 'turun' ? 1 : -1;
+  const row: any = await c.env.DB.prepare('SELECT * FROM program_pembelajaran WHERE id=?').bind(id).first().catch(() => null);
+  if (!row) return err(c, 404, 'NOT_FOUND');
+  if (row.user_id !== c.get('userId') && c.get('role') !== 'admin') return err(c, 403, 'FORBIDDEN');
+  const tetangga: any = await c.env.DB.prepare(
+    `SELECT * FROM program_pembelajaran WHERE user_id=? AND mapel=? AND semester=? AND tahun_ajaran=? AND urutan ${arah > 0 ? '>' : '<'} ? ORDER BY urutan ${arah > 0 ? 'ASC' : 'DESC'} LIMIT 1`,
+  ).bind(row.user_id, row.mapel, row.semester, row.tahun_ajaran, row.urutan).first();
+  if (!tetangga) return c.json({ success: true });
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE program_pembelajaran SET urutan=? WHERE id=?').bind(tetangga.urutan, row.id),
+    c.env.DB.prepare('UPDATE program_pembelajaran SET urutan=? WHERE id=?').bind(row.urutan, tetangga.id),
+  ]);
   return c.json({ success: true });
 });
 
