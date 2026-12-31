@@ -169,7 +169,7 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
       return (
         <nav className="bottomNav">
           <span className="liquidIndicator" style={{ transform: `translateX(calc(${idxAktif} * 100%))` }}>
-            <span className="liquidCircle"><IkonAktif size={22} /></span>
+            <span className="liquidCircle"><IkonAktif size={19} /></span>
           </span>
           {bottomItems.map(([p, I, l], i) => (
             <button key={p} className={i === idxAktif ? 'active' : ''} aria-label={l}
