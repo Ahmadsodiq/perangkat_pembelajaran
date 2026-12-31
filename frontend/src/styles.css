@@ -334,3 +334,7 @@ textarea{resize:vertical;line-height:1.6}
 .themeRow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:10px 10px 2px;color:#dbe6ec;font-weight:600;font-size:13px}
 .loginTheme{position:absolute;top:18px;right:18px;z-index:5}
 @media (prefers-reduced-motion:reduce){.themeToggle .knob{transition:none}body,.neo{transition:none}}
+
+.themeCorner{position:fixed;top:14px;right:16px;z-index:40}
+@media(max-width:900px){.themeCorner{top:12px;right:14px}}
+@media print{.themeCorner{display:none!important}}
