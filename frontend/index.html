@@ -10,6 +10,7 @@
 </head>
 <body>
 <div id="root"></div>
+<script>try{var t=localStorage.getItem('pk1_tema');if(t!=='dark'&&t!=='light')t=matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light';document.documentElement.dataset.theme=t;}catch(e){}</script>
 <script type="module" src="/src/main.tsx"></script>
 </body>
 </html>

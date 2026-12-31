@@ -4,7 +4,7 @@ import {
   Home, PlusCircle, FolderOpen, UserRound, BookOpen, LogOut, Sparkles,
   ChevronRight, ArrowLeft, Save, Trash2, Printer, Copy, Check, X,
   FileText, Search, Eye, Pencil, Clock, ShieldCheck, KeyRound, UserPlus, Heart,
-  Users, CheckCircle, Award, Menu, GraduationCap, Library,
+  Users, CheckCircle, Award, Menu, GraduationCap, Library, Sun, Moon,
 } from 'lucide-react';
 import './styles.css';
 
@@ -92,6 +92,7 @@ function Login({ done }: { done: () => void }) {
 
   return (
     <main className="auth">
+      <div className="loginTheme"><ThemeToggle /></div>
       <div className="authArt">
         <div className="brandMark">PK1</div>
         <h1>Perangkat<br />Kelas 1</h1>
@@ -157,6 +158,7 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
       <div className="logo"><b>PK1</b><span>Perangkat<br />Kelas 1</span></div>
       <button className="sideClose" onClick={() => setOpen(false)} aria-label="Tutup menu"><X size={20} /></button>
       <nav>{items.map(([p, I, l]) => <button className={page === p ? 'active' : ''} onClick={() => { setPage(p); setOpen(false); }} key={p}><I size={21} /><span>{l}</span></button>)}</nav>
+      <div className="themeRow"><span>Tema</span><ThemeToggle /></div>
       <div className="sideUser"><span className="sideAvatar">{(me.nama || 'G').slice(0, 1)}</span><span>{me.nama || 'Guru'}</span></div>
       <button className="logout" onClick={logout}><LogOut size={19} />Keluar</button>
     </aside>
@@ -167,6 +169,26 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
       <button className={open ? 'active' : ''} onClick={() => setOpen(true)}><Menu size={21} /><span>Lainnya</span></button>
     </nav>
   </>;
+}
+
+// Saklar tema terang/gelap ala referensi: pill proporsional, knop
+// matahari putih bergeser jadi bulan sabit bercahaya saat gelap.
+function ThemeToggle() {
+  const [dark, setDark] = useState(() => document.documentElement.dataset.theme === 'dark');
+  function toggle() {
+    const next = dark ? 'light' : 'dark';
+    document.documentElement.dataset.theme = next;
+    localStorage.setItem('pk1_tema', next);
+    setDark(!dark);
+  }
+  return (
+    <button type="button" className={`themeToggle${dark ? ' dark' : ''}`} onClick={toggle}
+      aria-label={dark ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'} aria-pressed={dark} title={dark ? 'Tema terang' : 'Tema gelap'}>
+      <Sun size={15} className="sunIcon" />
+      <Moon size={15} className="moonIcon" />
+      <span className="knob">{dark ? <Moon size={15} /> : <Sun size={15} />}</span>
+    </button>
+  );
 }
 
 // ---------- Dashboard ----------
