@@ -162,12 +162,24 @@ function Nav({ page, setPage, logout }: { page: string; setPage: (p: string) => 
       <button className="logout" onClick={logout}><LogOut size={19} />Keluar</button>
     </aside>
     <div className="themeCorner"><ThemeToggle /></div>
-    <nav className="bottomNav">
-      {[['dashboard', Home, 'Beranda'], ['perpustakaan', Library, 'CP & TP'], ['generator', PlusCircle, 'Buat'], ['soal', Award, 'Bank Soal']].map(([p, I, l]: any) => (
-        <button key={p} className={page === p ? 'active' : ''} onClick={() => { setPage(p); setOpen(false); }}><I size={21} /><span>{l}</span></button>
-      ))}
-      <button className={open ? 'active' : ''} onClick={() => setOpen(true)}><Menu size={21} /><span>Lainnya</span></button>
-    </nav>
+    {(() => {
+      const bottomItems: [string, any, string][] = [['dashboard', Home, 'Beranda'], ['perpustakaan', Library, 'CP & TP'], ['generator', PlusCircle, 'Buat'], ['soal', Award, 'Bank Soal'], ['lainnya', Menu, 'Lainnya']];
+      const idxAktif = Math.max(0, bottomItems.findIndex(([p]) => p === page || (p === 'lainnya' && !bottomItems.some(([q]) => q === page))));
+      const IkonAktif = bottomItems[idxAktif][1];
+      return (
+        <nav className="bottomNav">
+          <span className="liquidIndicator" style={{ transform: `translateX(calc(${idxAktif} * 100%))` }}>
+            <span className="liquidCircle"><IkonAktif size={22} /></span>
+          </span>
+          {bottomItems.map(([p, I, l], i) => (
+            <button key={p} className={i === idxAktif ? 'active' : ''} aria-label={l}
+              onClick={() => { if (p === 'lainnya') setOpen(true); else { setPage(p); setOpen(false); } }}>
+              <I size={21} className="bnIcon" /><span>{l}</span>
+            </button>
+          ))}
+        </nav>
+      );
+    })()}
   </>;
 }
 
