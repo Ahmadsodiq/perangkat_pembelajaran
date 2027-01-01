@@ -44,7 +44,7 @@ async function api(path: string, init: RequestInit = {}) {
 }
 
 const JENIS_LABEL: Record<string, string> = {
-  modul_ajar: 'Modul Ajar', atp: 'ATP', tujuan_pembelajaran: 'Tujuan Pembelajaran',
+  rpm: 'RPM Pembelajaran Mendalam', modul_ajar: 'Modul Ajar', atp: 'ATP', tujuan_pembelajaran: 'Tujuan Pembelajaran',
   lkpd: 'LKPD', asesmen: 'Asesmen', rubrik: 'Rubrik', bahan_ajar: 'Bahan Ajar',
 };
 
@@ -255,11 +255,74 @@ function Dashboard({ go, openDoc }: { go: (p: string) => void; openDoc: (d: Any)
   );
 }
 
+// Referensi CP guru: teks resmi yang jadi pijakan wajib AI saat generate.
+function ReferensiCp() {
+  const [refs, setRefs] = useState<Any[]>([]);
+  const [belumSiap, setBelumSiap] = useState(false);
+  const [judul, setJudul] = useState('');
+  const [isi, setIsi] = useState('');
+  const [msg, setMsg] = useState('');
+  const muat = () => api('/api/referensi').then((j) => { setRefs(j.data || []); setBelumSiap(!!j.belum_siap); }).catch(() => {});
+  useEffect(() => { muat(); }, []);
+  async function simpan() {
+    try {
+      await api('/api/referensi', { method: 'POST', body: JSON.stringify({ judul, isi }) });
+      setJudul(''); setIsi(''); setMsg('Referensi tersimpan dan aktif.'); muat();
+    } catch (e: any) { setMsg(e.message === 'REFERENSI_BELUM_SIAP' ? 'Tabel referensi belum dibuat di database (SQL 0024).' : e.message); }
+  }
+  return (
+    <details className="refBox">
+      <summary>Referensi CP saya ({refs.filter((r) => r.aktif).length} aktif) — pijakan AI</summary>
+      <p className="muted">Tempel teks CP/regulasi resmi atau unggah file teks (.txt/.md). Referensi aktif dipakai AI sebagai pijakan wajib setiap generate.</p>
+      {belumSiap && <div className="error">Tabel referensi belum dibuat — jalankan SQL 0024 di D1 Console.</div>}
+      {refs.map((r) => (
+        <div className="refRow" key={r.id}>
+          <div><b>{r.judul}</b><small>{r.panjang} karakter • {r.aktif ? 'aktif' : 'nonaktif'}</small></div>
+          <button className="iconBtn" onClick={async () => { await api('/api/referensi/' + r.id, { method: 'PATCH', body: JSON.stringify({ aktif: !r.aktif }) }); muat(); }}>{r.aktif ? 'Nonaktifkan' : 'Aktifkan'}</button>
+          <button className="dangerBtn" onClick={async () => { if (confirm(`Hapus referensi "${r.judul}"?`)) { await api('/api/referensi/' + r.id, { method: 'DELETE' }); muat(); } }}><Trash2 size={15} /></button>
+        </div>
+      ))}
+      <label>Judul referensi<input value={judul} onChange={(e) => setJudul(e.target.value)} placeholder="Contoh: CP Matematika Fase A 2025" /></label>
+      <label>Isi referensi<textarea rows={4} value={isi} onChange={(e) => setIsi(e.target.value)} placeholder="Tempel teks CP resmi di sini…" /></label>
+      <label>atau unggah file teks<input type="file" accept=".txt,.md" onChange={(e) => { const f = e.target.files?.[0]; if (!f) return; f.text().then((t) => { setIsi(t.slice(0, 30000)); if (!judul) setJudul(f.name.replace(/\.(txt|md)$/i, '')); }); }} /></label>
+      {msg && <p className="muted">{msg}</p>}
+      <button className="primary compact" disabled={judul.trim().length < 3 || isi.trim().length < 30} onClick={simpan}><Save size={16} /> Simpan Referensi</button>
+    </details>
+  );
+}
+
+// Panel evaluasi kelengkapan dokumen (kerangka 8-3-3-4) oleh AI.
+function EvaluasiPanel({ docId }: { docId: string }) {
+  const [ev, setEv] = useState<Any>(null);
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState('');
+  if (!docId) return null;
+  return (
+    <div className="evalBox">
+      <button className="iconBtn" disabled={busy} onClick={async () => {
+        setBusy(true); setErr('');
+        try { const j = await api(`/api/perangkat/${docId}/evaluasi`, { method: 'POST', body: '{}' }); setEv(j.evaluasi); }
+        catch (e: any) { setErr(e.message); } finally { setBusy(false); }
+      }}><Sparkles size={16} /> {busy ? 'Menilai…' : 'Evaluasi AI (8-3-3-4)'}</button>
+      {err && <div className="error">{err}</div>}
+      {ev && <div className="evalHasil">
+        <b>Skor kelengkapan: {ev.skor}/100</b>
+        <p>{ev.ringkasan}</p>
+        {[['Kekuatan', ev.kekuatan], ['Kekurangan', ev.kekurangan], ['Saran perbaikan', ev.saran]].map(([l, arr]: any) => Array.isArray(arr) && arr.length ? (
+          <div key={l}><b>{l}</b><ul>{arr.map((x: string, i: number) => <li key={i}>{x}</li>)}</ul></div>
+        ) : null)}
+      </div>}
+    </div>
+  );
+}
+
 // ---------- Generator ----------
 const FIELD_LABEL: Record<string, string> = {
   judul: 'Judul', tujuan_pembelajaran: 'Tujuan Pembelajaran', kegiatan_pendahuluan: 'Kegiatan Pendahuluan',
   kegiatan_inti: 'Kegiatan Inti', kegiatan_penutup: 'Kegiatan Penutup', asesmen: 'Asesmen',
   remedial: 'Remedial', pengayaan: 'Pengayaan', refleksi_guru: 'Refleksi Guru', refleksi_siswa: 'Refleksi Siswa',
+  identitas: 'Identitas', dimensi_profil_lulusan: 'Dimensi Profil Lulusan (8)', prinsip_pembelajaran_mendalam: 'Prinsip Pembelajaran Mendalam (3)',
+  pengalaman_belajar: 'Pengalaman Belajar 3M', kerangka_pembelajaran: 'Kerangka Pembelajaran (4)',
 };
 
 function Generator({ onSaved }: { onSaved: () => void }) {
@@ -399,6 +462,8 @@ function Generator({ onSaved }: { onSaved: () => void }) {
 
       {step === 3 && <Neo className="formCard"><button className="back" onClick={() => setStep(2)}><ArrowLeft /> Kembali</button><h2>Pilih perangkat</h2>
         <div className="typeGrid">{Object.entries(JENIS_LABEL).map(([v, l]) => <button onClick={() => setJenis(v)} className={jenis === v ? 'type selected' : 'type'} key={v}>{l}</button>)}</div>
+        {jenis === 'rpm' && <p className="muted">RPM disusun berkerangka Pembelajaran Mendalam 8-3-3-4: 8 dimensi profil lulusan, 3 prinsip, 3 pengalaman belajar, 4 kerangka pembelajaran.</p>}
+        <ReferensiCp />
         {source === 'jawa' && material && <div className="summary"><b>{material.wulangan}</b><span>{material.judul_materi} • Hal. {material.halaman_mulai}–{material.halaman_selesai}</span></div>}
         {err && <div className="error">{err}</div>}
         <button className="primary generate" disabled={busy} onClick={generate}><Sparkles /> {busy ? 'Sedang membuat…' : 'Generate dengan AI Gratis'}</button>
@@ -423,6 +488,7 @@ function Generator({ onSaved }: { onSaved: () => void }) {
             </div>
           ))}
         </div>
+        <EvaluasiPanel docId={docId} />
         <button className="secondary" onClick={() => { setStep(1); setResult(null); setDocId(''); }}>Buat perangkat lain</button>
       </Neo>}
     </section>
@@ -493,6 +559,7 @@ function Documents({ openDoc, setPage }: { openDoc: Any | null; setPage: (p: str
           <div className="doc">{Object.entries(content).map(([k, v]: any) => (
             <details open key={k}><summary>{FIELD_LABEL[k] || prettyKey(k)}</summary><div>{Array.isArray(v) ? <ul>{v.map((a: any, i: number) => <li key={i}>{typeof a === 'string' ? a : JSON.stringify(a)}</li>)}</ul> : typeof v === 'object' ? <pre>{JSON.stringify(v, null, 2)}</pre> : String(v)}</div></details>
           ))}</div>
+          <EvaluasiPanel docId={detail.id} />
           <div className="editorActions">
             <button className="primary compact" onClick={saveDetail} disabled={busy}><Save size={17} /> {busy ? 'Menyimpan…' : 'Simpan'}</button>
             <button className="dangerBtn" onClick={hapus}><Trash2 size={17} /> Hapus</button>

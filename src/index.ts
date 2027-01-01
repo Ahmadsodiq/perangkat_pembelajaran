@@ -57,6 +57,7 @@ const b64 = (a: ArrayBuffer) =>
   btoa(String.fromCharCode(...new Uint8Array(a)));
 
 const JENIS_PERANGKAT = [
+  'rpm',
   'modul_ajar',
   'atp',
   'tujuan_pembelajaran',
@@ -311,6 +312,7 @@ app.use('/api/jurnal*', auth);
 app.use('/api/program*', auth);
 app.use('/api/jadwal*', auth);
 app.use('/api/soal*', auth);
+app.use('/api/referensi*', auth);
 
 // ---------- Profil ----------
 // Kolom data guru (nip, mapel, jabatan, status, telepon) ditambah di
@@ -2391,10 +2393,19 @@ async function create(c: any, jenis: string, materi: string, cptext: string, tit
   }
   const r = await reserve(c.env.DB, c.get('userId'));
   try {
+    let referensi = '';
+    try {
+      const refs: any = await c.env.DB.prepare(
+        'SELECT judul,isi FROM referensi_cp WHERE user_id=? AND aktif=1 ORDER BY created_at DESC LIMIT 3',
+      ).bind(c.get('userId')).all();
+      referensi = (refs.results || []).map((x: any) => `\nReferensi guru "${x.judul}": ${String(x.isi).slice(0, 4000)}`).join('');
+    } catch { /* tabel referensi belum dibuat; generate tetap jalan */ }
+    const sistemRpm = 'Anda membantu guru Kelas 1 SD menyusun Rencana Pembelajaran Mendalam (RPM) berkerangka 8-3-3-4. Kembalikan JSON valid dengan kunci: judul, identitas, dimensi_profil_lulusan (pilih yang relevan dari 8 dimensi: Keimanan dan Ketakwaan, Kewargaan, Penalaran Kritis, Kreativitas, Kolaborasi, Kemandirian, Kesehatan, Komunikasi), prinsip_pembelajaran_mendalam (Berkesadaran, Bermakna, Menggembirakan), pengalaman_belajar (Memahami, Mengaplikasi, Merefleksi), kerangka_pembelajaran (Praktik Pedagogis, Kemitraan Pembelajaran, Lingkungan Pembelajaran, Pemanfaatan Digital), tujuan_pembelajaran, kegiatan_pendahuluan, kegiatan_inti, kegiatan_penutup, asesmen, remedial, pengayaan, refleksi_guru, refleksi_siswa. Bahasa sederhana sesuai anak Kelas 1.';
     const g = await groq(
       c.env,
       r.cfg,
-      `Jenis ${jenis}; Kelas 1/Fase A; materi ${materi}; CP: ${cptext}`,
+      `Jenis ${jenis}; Kelas 1/Fase A; materi ${materi}; CP: ${cptext}${referensi ? '\nPijakan wajib dari referensi guru berikut, jangan bertentangan dengannya:' + referensi : ''}`,
+      jenis === 'rpm' ? sistemRpm : undefined,
     );
     await finish(c.env.DB, r.id, g);
     const id = crypto.randomUUID();
@@ -2466,6 +2477,65 @@ app.post('/api/generate', async (c) => {
     if (e.message === 'VALIDATION_ERROR') return err(c, 400, 'VALIDATION_ERROR');
     return quotaError(c, e);
   }
+});
+
+// ---------- Referensi CP guru (pijakan AI) ----------
+app.get('/api/referensi', async (c) => {
+  try {
+    const rows: any = await c.env.DB.prepare(
+      'SELECT id,judul,substr(isi,1,200) cuplikan,length(isi) panjang,aktif,created_at FROM referensi_cp WHERE user_id=? ORDER BY created_at DESC',
+    ).bind(c.get('userId')).all();
+    return c.json({ success: true, data: rows.results || [] });
+  } catch { return c.json({ success: true, data: [], belum_siap: true }); }
+});
+app.post('/api/referensi', async (c) => {
+  const b: any = await c.req.json().catch(() => ({}));
+  const judul = String(b.judul || '').trim().slice(0, 120);
+  const isi = String(b.isi || '').trim().slice(0, 30000);
+  if (judul.length < 3 || isi.length < 30) return err(c, 400, 'VALIDATION_ERROR');
+  const id = crypto.randomUUID();
+  try {
+    await c.env.DB.prepare('INSERT INTO referensi_cp(id,user_id,judul,isi,aktif) VALUES(?,?,?,?,1)')
+      .bind(id, c.get('userId'), judul, isi).run();
+  } catch { return err(c, 400, 'REFERENSI_BELUM_SIAP'); }
+  return c.json({ success: true, id });
+});
+app.patch('/api/referensi/:id', async (c) => {
+  const b: any = await c.req.json().catch(() => ({}));
+  try {
+    await c.env.DB.prepare('UPDATE referensi_cp SET aktif=? WHERE id=? AND user_id=?')
+      .bind(b.aktif ? 1 : 0, c.req.param('id'), c.get('userId')).run();
+  } catch { return err(c, 400, 'REFERENSI_BELUM_SIAP'); }
+  return c.json({ success: true });
+});
+app.delete('/api/referensi/:id', async (c) => {
+  try {
+    await c.env.DB.prepare('DELETE FROM referensi_cp WHERE id=? AND user_id=?')
+      .bind(c.req.param('id'), c.get('userId')).run();
+  } catch { return err(c, 400, 'REFERENSI_BELUM_SIAP'); }
+  return c.json({ success: true });
+});
+
+// ---------- Evaluasi kelengkapan dokumen oleh AI ----------
+app.post('/api/perangkat/:id/evaluasi', async (c) => {
+  const doc: any = await c.env.DB.prepare('SELECT * FROM perangkat WHERE id=? AND user_id=?')
+    .bind(c.req.param('id'), c.get('userId')).first();
+  if (!doc) return err(c, 404, 'NOT_FOUND');
+  try {
+    const r = await reserve(c.env.DB, c.get('userId'));
+    try {
+      const g = await groq(c.env, r.cfg,
+        `Nilai dokumen perangkat Kelas 1 berikut. Jenis: ${doc.jenis}. Judul: ${doc.judul}. Isi JSON: ${String(doc.content_json || '').slice(0, 9000)}`,
+        'Anda penilai perangkat pembelajaran Kelas 1 SD. Nilai kelengkapan dan kesesuaian dokumen terhadap kerangka Pembelajaran Mendalam 8-3-3-4 (8 dimensi profil lulusan, 3 prinsip: berkesadaran/bermakna/menggembirakan, 3 pengalaman belajar: memahami/mengaplikasi/merefleksi, 4 kerangka pembelajaran) dan kesesuaian usia Kelas 1. Kembalikan JSON valid: {skor: angka 0-100, ringkasan: string, kekuatan: string[], kekurangan: string[], saran: string[]}. Jujur dan spesifik, maksimal 5 butir per daftar.');
+      await finish(c.env.DB, r.id, g);
+      await audit(c.env.DB, c.get('userId'), 'evaluasi_dokumen', 'perangkat', doc.id);
+      return c.json({ success: true, evaluasi: g.data });
+    } catch (e: any) {
+      await c.env.DB.prepare("UPDATE ai_usage SET status='failed',error_code=? WHERE id=?")
+        .bind(String(e.message || 'ERROR').slice(0, 100), r.id).run();
+      throw e;
+    }
+  } catch (e: any) { return quotaError(c, e); }
 });
 
 app.all('/api/*', (c) => err(c, 404, 'NOT_FOUND'));
